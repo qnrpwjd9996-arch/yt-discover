@@ -181,10 +181,10 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261210172055"></script>
-<script src="app/discover.js?v=20261210172055"></script>
-<script src="app/youtube-api.js?v=20261210172055"></script>
-<script src="app/demo-client.js?v=20261210172055"></script>
+<script src="app/analyze.js?v=20261210172724"></script>
+<script src="app/discover.js?v=20261210172724"></script>
+<script src="app/youtube-api.js?v=20261210172724"></script>
+<script src="app/demo-client.js?v=20261210172724"></script>
 <script>
 (() => {
   'use strict';
@@ -429,7 +429,7 @@
   };
 
   // 키를 이 주소에서만 쓰도록 제한하는 규칙(설정 창 안내용)
-  $('siteRule').textContent = /^https?:$/.test(location.protocol) ? location.origin + location.pathname.replace(/[^/]*$/, '') + '*' : '(웹 주소에서 열면 표시)';
+  $('siteRule').textContent = /^https?:$/.test(location.protocol) ? location.origin + '/*' : '(웹 주소에서 열면 표시)';
 
   showRatio(); renderSeeds(); render(); showQuota();
   if (!localStorage.getItem(K.key)) setStatus('처음이면 「설정」에서 API 키를 넣거나 「예시로 보기」를 눌러 보세요.');
