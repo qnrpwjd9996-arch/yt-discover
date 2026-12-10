@@ -181,10 +181,10 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261210171920"></script>
-<script src="app/discover.js?v=20261210171920"></script>
-<script src="app/youtube-api.js?v=20261210171920"></script>
-<script src="app/demo-client.js?v=20261210171920"></script>
+<script src="app/analyze.js?v=20261210172055"></script>
+<script src="app/discover.js?v=20261210172055"></script>
+<script src="app/youtube-api.js?v=20261210172055"></script>
+<script src="app/demo-client.js?v=20261210172055"></script>
 <script>
 (() => {
   'use strict';
@@ -307,6 +307,11 @@
       tab = 'new'; renderTabs(); renderSeeds(); render();
     } catch (err) {
       setStatus(err.message || String(err), true);
+      if (err.raw) { // Google이 보낸 오류 원문(키는 들어 있지 않음): 화면을 찍어 보내면 원인을 짚을 수 있다
+        const det = el('details'), sum = el('summary', null, '자세히 (' + (err.path || '') + ')'), pre = el('pre', null, JSON.stringify(err.raw, null, 1));
+        pre.style.cssText = 'white-space:pre-wrap;font:11px/1.4 Consolas,monospace;color:var(--sub);max-height:260px;overflow:auto';
+        det.append(sum, pre); $('status').append(det);
+      }
       if (err.reason === 'keyInvalid' || err.reason === 'accessNotConfigured' || err.reason === 'noKey') openSettings();
     } finally { busy = false; $('runBtn').disabled = false; showQuota(); }
   }

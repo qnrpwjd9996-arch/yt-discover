@@ -85,7 +85,7 @@
       const res = await fetchFn(BASE + path + '?' + q.toString(), { referrerPolicy: 'no-referrer-when-downgrade' });
       let body = null;
       try { body = await res.json(); } catch (_) { body = null; }
-      if (!res.ok) throw explain(res.status, body);
+      if (!res.ok) { const e = explain(res.status, body); e.raw = body; e.path = path; throw e; } // raw: 원인 짚기용 원문(키는 들어 있지 않음)
       return body || {};
     }
 
