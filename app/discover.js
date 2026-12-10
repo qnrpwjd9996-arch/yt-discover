@@ -1,0 +1,295 @@
+// 새 채널 찾기 규칙(브라우저 전역 YTDiscover / Node module.exports).
+// 알고리즘 밖의 길(출연·합방 링크, 추천 채널, 최근 인기 영상 검색)로 후보를 모아 점수·섞기를 한다.
+// API 호출은 client(youtube-api.js 또는 시험용 가짜)에 맡긴다.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.YTDiscover = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const DAY = 86400000;
+
+  // 씨앗 기본값은 비워 둔다. 웹(공개 저장소)에 올라가는 코드라 사용자의 취향 목록을 넣지 않는다(2026-12-10).
+  // 사용자는 화면의 씨앗 칸에 쉼표로 한 번에 넣거나, 다른 기기에서 백업 글로 옮긴다.
+  const DEFAULT_SEEDS = [];
+
+  // 같은 결: 좋아하는 분야. 새 분야: 관심 분야(고정) + 안 보던 장르(돌아가며).
+  const SAME_TOPICS = [
+    { q: '시사 교양', duration: 'long' }, { q: '역사 이야기', duration: 'medium' },
+    { q: '과학 해설', duration: 'medium' }, { q: '축구 분석', duration: 'medium' },
+    { q: 'KBO 야구', duration: 'medium' }, { q: '팟캐스트 토크', duration: 'long' },
+  ];
+  const NEW_INTERESTS = [{ q: '미스테리', duration: 'medium' }, { q: '강아지 귀여운 동물', duration: 'medium' }];
+  const GENRES = ['요리', '여행', '공예 만들기', '다큐멘터리', '우주 천문', '건축 인테리어', '악기 연주', '캠핑',
+    '자동차', '경제 투자 공부', '미술 그림', '심리학', '언어 공부', '운동 홈트', '사진 촬영', '정원 식물'];
+
+  const normName = s => String(s || '').toLowerCase().replace(/[\s·・_\-]+/g, '');
+
+  // 영상 제목·설명에서 다른 채널 링크를 뽑는다. 이메일(a@b.com)은 뺀다.
+  function extractChannelRefs(text) {
+    const t = String(text || '');
+    const handles = new Set(), ids = new Set();
+    let m;
+    const reId = /youtube\.com\/channel\/(UC[\w-]{22})/g;
+    while ((m = reId.exec(t))) ids.add(m[1]);
+    const reUrl = /youtube\.com\/@([\w.\-가-힣ㄱ-ㅎ]{3,30})/g;
+    while ((m = reUrl.exec(t))) handles.add(m[1].replace(/[.\-]+$/, '').toLowerCase());
+    const reAt = /(^|[^\w.@/])@([\w.\-가-힣ㄱ-ㅎ]{3,30})/g;
+    while ((m = reAt.exec(t))) {
+      const h = m[2].replace(/[.\-]+$/, '');
+      const after = t.slice(m.index + m[0].length, m.index + m[0].length + 1);
+      if (/\.[a-z]{2,}$/i.test(h) || after === '.' && /^[a-z]/i.test(t.slice(m.index + m[0].length + 1))) continue; // 이메일·도메인
+      if (h.length >= 3) handles.add(h.toLowerCase());
+    }
+    return { handles: [...handles], ids: [...ids] };
+  }
+
+  // 시청 기록(analyze.js의 records)에서 채널 이름 → ID, 본 채널 ID 모음.
+  function historyChannels(records) {
+    const byName = new Map(), watched = new Map();
+    for (const r of records || []) {
+      const m = String(r.channelUrl || '').match(/\/channel\/(UC[\w-]{22})/);
+      if (!m) continue;
+      watched.set(m[1], (watched.get(m[1]) || 0) + 1);
+      const k = normName(r.channel);
+      if (k && !byName.has(k)) byName.set(k, { id: m[1], title: r.channel });
+    }
+    return { byName, watched };
+  }
+
+  // 씨앗 이름을 기록의 채널과 맞춘다(같으면 바로, 아니면 3글자 이상일 때 포함 관계). 못 찾으면 null.
+  function matchSeed(name, byName) {
+    const k = normName(name);
+    if (!k) return null;
+    if (byName.has(k)) return byName.get(k);
+    if (k.length < 3) return null;
+    let best = null;
+    for (const [n, v] of byName) {
+      if (n.includes(k) || (n.length >= 3 && k.includes(n))) {
+        if (!best || Math.abs(n.length - k.length) < Math.abs(normName(best.title).length - k.length)) best = v;
+      }
+    }
+    return best;
+  }
+
+  // 같은 결 / 새 분야 검색어 고르기. state.genreIndex로 장르를 돌아가며 고른다.
+  function pickTopics(state, opts) {
+    const o = opts || {};
+    const sameN = o.sameSearches == null ? 2 : o.sameSearches;
+    const genreN = o.genreSearches == null ? 1 : o.genreSearches;
+    const run = state.runCount || 0;
+    const same = [];
+    for (let i = 0; i < sameN; i++) same.push(SAME_TOPICS[(run * sameN + i) % SAME_TOPICS.length]);
+    const fresh = NEW_INTERESTS.slice();
+    const gi = state.genreIndex || 0;
+    for (let i = 0; i < genreN; i++) fresh.push({ q: GENRES[(gi + i) % GENRES.length], duration: 'medium', genre: true });
+    return { same, fresh, nextGenreIndex: (gi + genreN) % GENRES.length };
+  }
+
+  // 후보 모음: id → { id, pool, score, reasons[] }. 같은 채널이 여러 길에서 나오면 점수를 더한다.
+  function createPool() {
+    const map = new Map();
+    function add(id, pool, points, reason) {
+      if (!id) return;
+      let c = map.get(id);
+      if (!c) { c = { id, pool, score: 0, reasons: [], seeds: new Set() }; map.set(id, c); }
+      if (pool === 'same') c.pool = 'same'; // 같은 결 근거가 하나라도 있으면 같은 결
+      c.score += points;
+      if (reason && !c.reasons.includes(reason)) c.reasons.push(reason);
+      return c;
+    }
+    return { map, add };
+  }
+
+  // 최근 영상 반응: 조회수 중앙값 ÷ 구독자(최대 2). 구독자 숨김이면 0.
+  function engagement(subs, videos) {
+    if (!subs || !videos.length) return 0;
+    const v = videos.map(x => x.views || 0).sort((a, b) => a - b);
+    const med = v[Math.floor(v.length / 2)];
+    return Math.min(2, med / subs);
+  }
+
+  // 비율대로 섞기. 한쪽이 모자라면 다른 쪽으로 채우고 알린다.
+  function mix(cands, ratio, count) {
+    const same = cands.filter(c => c.pool === 'same').sort((a, b) => b.score - a.score);
+    const fresh = cands.filter(c => c.pool === 'fresh').sort((a, b) => b.score - a.score);
+    let wantFresh = Math.round(count * (1 - ratio));
+    let wantSame = count - wantFresh;
+    const notes = [];
+    if (fresh.length < wantFresh) { notes.push('새 분야 후보가 부족해 같은 결로 채웠습니다.'); wantSame += wantFresh - fresh.length; wantFresh = fresh.length; }
+    if (same.length < wantSame) { notes.push('같은 결 후보가 부족해 새 분야로 채웠습니다.'); wantFresh = Math.min(fresh.length, wantFresh + wantSame - same.length); wantSame = same.length; }
+    const a = same.slice(0, wantSame), b = fresh.slice(0, wantFresh);
+    // 번갈아 놓아 한쪽이 몰리지 않게
+    const out = [];
+    const step = b.length ? Math.max(1, Math.round((a.length + b.length) / b.length)) : 0;
+    let ai = 0, bi = 0;
+    for (let i = 0; ai < a.length || bi < b.length; i++) {
+      if (bi < b.length && (step && i % step === step - 1 || ai >= a.length)) out.push(b[bi++]);
+      else out.push(a[ai++]);
+    }
+    return { list: out, notes };
+  }
+
+  /**
+   * 한 번 찾기.
+   * client: { channelsByIds(ids), channelByHandle(h), searchChannel(name), uploads(uploadsId, max), videos(ids),
+   *           sections(channelId), searchVideos(q, opts) }  — 모두 Promise
+   * state: { seeds:[{name,id,title}], liked:{id:meta}, blocked:{id:meta}, subscribed:{id:meta}, shown:{id:[run]},
+   *          runCount, genreIndex }
+   * opts: { ratio(0~1, 같은 결 비율), count, watched(Map id→횟수), now, minSubs, onProgress(text) }
+   * 반환: { cards, notes, seeds(갱신), stateUpdate }
+   */
+  async function runDiscovery(client, state, opts) {
+    const o = Object.assign({ ratio: 0.7, count: 20, now: Date.now(), minSubs: 1000, maxHandles: 40 }, opts || {});
+    const progress = o.onProgress || (() => {});
+    const watched = o.watched || new Map();
+    const run = (state.runCount || 0) + 1;
+    const notes = [];
+
+    // 1) 씨앗 ID 정하기(없는 것만 검색)
+    const seeds = [];
+    for (const s of state.seeds || []) {
+      if (s.id) { seeds.push(s); continue; }
+      progress('씨앗 찾는 중: ' + s.name);
+      const found = await client.searchChannel(s.name);
+      if (found) seeds.push(Object.assign({}, s, { id: found.id, title: found.title, thumb: found.thumb }));
+      else notes.push('씨앗 「' + s.name + '」 채널을 찾지 못했습니다.');
+    }
+    for (const id of Object.keys(state.liked || {}).concat(Object.keys(state.subscribed || {}))) {
+      if (!seeds.some(s => s.id === id)) {
+        const meta = (state.liked || {})[id] || (state.subscribed || {})[id];
+        seeds.push({ name: meta.title, id, title: meta.title, auto: true });
+      }
+    }
+    const seedIds = new Set(seeds.map(s => s.id));
+    const seedTitle = id => { const s = seeds.find(x => x.id === id); return s ? (s.title || s.name) : id; };
+
+    const pool = createPool();
+
+    // 2) 출연·합방: 씨앗 최근 영상 제목·설명의 채널 링크
+    const handleHits = new Map(); // handle → { seeds:Set, n }
+    for (const s of seeds) {
+      progress('출연·합방 찾는 중: ' + seedTitle(s.id));
+      const items = await client.uploads('UU' + s.id.slice(2), 50);
+      for (const it of items) {
+        const refs = extractChannelRefs(it.title + '\n' + it.description);
+        for (const id of refs.ids) if (id !== s.id) pool.add(id, 'same', 2, seedTitle(s.id) + ' 영상에 나옴').seeds.add(s.id);
+        for (const h of refs.handles) {
+          const e = handleHits.get(h) || { seeds: new Set(), n: 0 };
+          e.seeds.add(s.id); e.n++;
+          handleHits.set(h, e);
+        }
+      }
+    }
+    const topHandles = [...handleHits.entries()].sort((a, b) => b[1].seeds.size - a[1].seeds.size || b[1].n - a[1].n).slice(0, o.maxHandles);
+    for (const [h, e] of topHandles) {
+      const ch = await client.channelByHandle(h);
+      if (!ch || seedIds.has(ch.id)) continue;
+      const names = [...e.seeds].map(seedTitle);
+      const c = pool.add(ch.id, 'same', 3 * e.seeds.size + Math.min(3, e.n - 1), names.slice(0, 2).join('·') + ' 영상에 ' + e.n + '번 나옴');
+      e.seeds.forEach(x => c.seeds.add(x));
+    }
+
+    // 3) 추천 채널(씨앗이 걸어 둔 채널)
+    for (const s of seeds) {
+      const ids = await client.sections(s.id);
+      for (const id of ids) if (id !== s.id) pool.add(id, 'same', 3, seedTitle(s.id) + ' 추천 채널').seeds.add(s.id);
+    }
+
+    // 4) 최근 30일 인기 영상 검색
+    const topics = pickTopics(state, o);
+    const after = new Date(o.now - 30 * DAY).toISOString();
+    for (const [list, kind] of [[topics.same, 'same'], [topics.fresh, 'fresh']]) {
+      for (const t of list) {
+        progress('검색 중: ' + t.q);
+        const vids = await client.searchVideos(t.q, { publishedAfter: after, videoDuration: t.duration });
+        vids.forEach((v, i) => pool.add(v.channelId, kind, Math.max(0.5, 2 - i * 0.08), (kind === 'same' ? '' : '새 분야 · ') + '「' + t.q + '」 인기 영상'));
+      }
+    }
+
+    // 5) 빼기: 씨앗·본 채널·👎·이미 고른 채널·최근 3번 보여 줬는데 반응 없던 채널
+    const excluded = id => seedIds.has(id) || watched.has(id) || (state.blocked || {})[id] || (state.liked || {})[id] ||
+      (state.subscribed || {})[id] || ((state.shown || {})[id] || []).filter(r => run - r <= 3).length >= 1;
+    let cands = [...pool.map.values()].filter(c => !excluded(c.id));
+    const skippedWatched = [...pool.map.keys()].filter(id => watched.has(id)).length;
+
+    // 6) 채널 정보(50개씩 1단위) → 구독자·Topic·최소 규모 거르기. 상위 후보만.
+    cands.sort((a, b) => b.score - a.score);
+    const pre = cands.filter(c => c.pool === 'same').slice(0, o.count * 2).concat(cands.filter(c => c.pool === 'fresh').slice(0, o.count * 2));
+    progress('채널 정보 받는 중');
+    const infos = await client.channelsByIds(pre.map(c => c.id));
+    const infoById = new Map(infos.map(x => [x.id, x]));
+    let detailed = [];
+    for (const c of pre) {
+      const info = infoById.get(c.id);
+      if (!info || / - Topic$/.test(info.title)) continue;
+      if (!info.hiddenSubs && info.subs < o.minSubs) continue;
+      if (info.videoCount === 0) continue;
+      detailed.push(Object.assign(c, { info }));
+    }
+
+    // 7) 최근 영상 3개(채널당 1단위 + 영상 50개당 1단위), 90일 넘게 쉬면 뺌
+    const first = mix(detailed, o.ratio, Math.min(detailed.length, Math.ceil(o.count * 1.5))).list;
+    progress('최근 영상 받는 중');
+    const recentIds = new Map();
+    for (const c of first) {
+      const items = await client.uploads(c.info.uploads, 3);
+      recentIds.set(c.id, items.map(x => x.videoId));
+    }
+    const vids = await client.videos([].concat(...recentIds.values()));
+    const vidById = new Map(vids.map(v => [v.id, v]));
+    const cards = [];
+    for (const c of first) {
+      const recent = (recentIds.get(c.id) || []).map(id => vidById.get(id)).filter(Boolean);
+      if (!recent.length || o.now - recent[0].publishedAt > 90 * DAY) continue;
+      const eng = engagement(c.info.hiddenSubs ? 0 : c.info.subs, recent);
+      cards.push({ id: c.id, pool: c.pool, score: c.score + eng * 2, reasons: c.reasons.slice(0, 3), channel: c.info, videos: recent });
+    }
+    const mixed = mix(cards, o.ratio, o.count);
+    notes.push(...mixed.notes);
+    if (skippedWatched) notes.push('이미 본 채널 ' + skippedWatched + '개는 뺐습니다.');
+
+    const shown = Object.assign({}, state.shown || {});
+    for (const c of mixed.list) shown[c.id] = (shown[c.id] || []).concat(run).slice(-5);
+    return {
+      cards: mixed.list,
+      notes,
+      seeds: seeds.filter(s => !s.auto),
+      stateUpdate: { runCount: run, genreIndex: topics.nextGenreIndex, shown },
+    };
+  }
+
+  // ---- 표시용 ----
+  function koCount(n) {
+    if (n == null || !isFinite(n)) return '-';
+    const f = (v, u) => (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + u;
+    if (n >= 1e8) return f(n / 1e8, '억');
+    if (n >= 1e4) return f(n / 1e4, '만');
+    if (n >= 1e3) return f(n / 1e3, '천');
+    return String(Math.round(n));
+  }
+
+  function timeAgo(ms, now) {
+    const d = Math.max(0, (now || Date.now()) - ms);
+    const m = d / 60000, h = m / 60, day = h / 24;
+    if (m < 60) return Math.max(1, Math.floor(m)) + '분 전';
+    if (h < 24) return Math.floor(h) + '시간 전';
+    if (day < 7) return Math.floor(day) + '일 전';
+    if (day < 30) return Math.floor(day / 7) + '주 전';
+    if (day < 365) return Math.floor(day / 30) + '개월 전';
+    return Math.floor(day / 365) + '년 전';
+  }
+
+  // ISO 8601 길이(PT1H2M3S) → 「1:02:03」
+  function duration(iso) {
+    const m = String(iso || '').match(/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+    if (!m) return '';
+    const h = (+m[1] || 0) * 24 + (+m[2] || 0), mi = +m[3] || 0, s = +m[4] || 0;
+    const p = x => String(x).padStart(2, '0');
+    return h ? h + ':' + p(mi) + ':' + p(s) : mi + ':' + p(s);
+  }
+
+  return { DEFAULT_SEEDS, SAME_TOPICS, NEW_INTERESTS, GENRES, extractChannelRefs, historyChannels, matchSeed,
+    pickTopics, mix, engagement, runDiscovery, koCount, timeAgo, duration, normName };
+});
