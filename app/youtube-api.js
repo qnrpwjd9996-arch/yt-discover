@@ -34,7 +34,8 @@
     if (/REFERRER_BLOCKED/i.test(reason) || (!detail && /referer .*blocked/i.test(msg))) return new ApiError('키의 웹사이트 제한에 이 주소가 없습니다. 설정 창에 나온 주소를 키의 「웹사이트 제한사항」에 넣어 주세요. 방금 바꿨다면 5분쯤 뒤에 다시 해 보세요.', 'referrerBlocked', status);
     if (/SERVICE_BLOCKED/i.test(reason)) return new ApiError('키의 「API 제한사항」에 YouTube Data API v3가 없습니다. 키 설정에서 추가해 주세요.', 'serviceBlocked', status);
     if (/API_KEY_.*BLOCKED|forbidden/i.test(reason)) return new ApiError('이 키로는 YouTube Data API를 쓸 수 없습니다(키 제한 설정 확인, 사유: ' + reason + ').', reason, status);
-    return new ApiError('YouTube API 오류(' + status + '): ' + (msg || reason || '알 수 없음'), reason || 'unknown', status);
+    // 모르는 오류: Google 문구와 원인 코드를 그대로 보여 준다(원인 짚기용)
+    return new ApiError('YouTube API 오류(' + status + '): ' + (msg || '알 수 없음') + (reason ? ' [' + reason + ']' : ''), reason || 'unknown', status);
   }
 
   const thumbOf = sn => { const t = (sn && sn.thumbnails) || {}; return (t.medium || t.high || t.default || {}).url || ''; };
