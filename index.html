@@ -56,6 +56,7 @@
   .sortbar[hidden] { display: none; }
   .sortbar label { display: inline-flex; gap: 4px; align-items: center; }
   .vgrid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 16px; }
+  @media (max-width: 640px) { .vgrid { grid-template-columns: 1fr 1fr; gap: 14px 10px; } .vgrid .vt { font-size: 12px; } } /* 휴대폰: 두 줄로 많이 보며 고르기 */
   .pv .rank { position: absolute; left: 5px; top: 5px; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; font-weight: bold; padding: 1px 6px; border-radius: 4px; }
   .pv .vc { color: var(--sub); font-size: 12px; margin-top: 2px; }
   .pv .vc a:hover { text-decoration: underline; }
@@ -216,10 +217,10 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261211082928"></script>
-<script src="app/discover.js?v=20261211082928"></script>
-<script src="app/youtube-api.js?v=20261211082928"></script>
-<script src="app/demo-client.js?v=20261211082928"></script>
+<script src="app/analyze.js?v=20261211083045"></script>
+<script src="app/discover.js?v=20261211083045"></script>
+<script src="app/youtube-api.js?v=20261211083045"></script>
+<script src="app/demo-client.js?v=20261211083045"></script>
 <script>
 (() => {
   'use strict';
@@ -342,7 +343,7 @@
       state.cards = before.concat(r.cards.filter(c => !have.has(c.id))); state.notes = r.notes;
       saveState();
       const added = state.cards.length - before.length;
-      setStatus(added ? '새 후보 ' + (append ? added + '개 더해 ' : '') + state.cards.length + '개' : '새 후보를 찾지 못했습니다. 씨앗을 더하거나 비율·최소 규모를 바꿔 보세요.');
+      setStatus(added ? '새 후보 ' + (append ? added + '개 더해 ' : '') + state.cards.length + '개' : (append ? '더 찾을 새 채널이 없습니다(오늘 검색한 분야는 다 봤습니다). 씨앗을 더하거나 비율·최소 규모를 바꿔 보세요.' : '새 후보를 찾지 못했습니다. 씨앗을 더하거나 비율·최소 규모를 바꿔 보세요.'));
       tab = 'new'; renderTabs(); renderSeeds(); render();
     } catch (err) {
       setStatus(err.message || String(err), true);
