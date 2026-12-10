@@ -112,6 +112,32 @@
 
   // 인기 점수: 10만 기준 로그(1만 → 0, 10만 → 1, 100만 → 2). 작은 채널이 위로 오지 않게.
   function popularity(n) { return n > 0 ? Math.max(0, Math.log10(n / 10000)) : 0; }
+  // ---- 인기 영상 ----
+  // 한국 인기 차트에서 쓰는 분야(YouTube 동영상 카테고리 ID)
+  const POPULAR_CATEGORIES = [
+    { id: '', name: '전체' }, { id: '10', name: '음악' }, { id: '20', name: '게임' }, { id: '17', name: '스포츠' },
+    { id: '24', name: '엔터테인먼트' }, { id: '23', name: '코미디' }, { id: '22', name: '인물·블로그' }, { id: '25', name: '뉴스·정치' },
+    { id: '28', name: '과학기술' }, { id: '27', name: '교육' }, { id: '15', name: '동물' }, { id: '1', name: '영화·애니' },
+    { id: '2', name: '자동차' }, { id: '26', name: '노하우·스타일' },
+  ];
+  function seconds(iso) {
+    const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || '');
+    return m ? ((+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0)) : 0;
+  }
+  // 쇼츠: 3분 이하(길이를 모르면 쇼츠로 보지 않음) 또는 제목에 #shorts
+  function isShort(v) { const s = seconds(v.duration); return (s > 0 && s <= 180) || /#shorts?\b/i.test(v.title || ''); }
+  // 시간당 조회수(올린 지 1시간 미만은 1시간으로)
+  function viewsPerHour(v, now) { return (v.views || 0) / Math.max(1, ((now || Date.now()) - v.publishedAt) / 3600e3); }
+  /** 인기 영상 정리: 👎 채널·쇼츠 빼기, 정렬(views|rate|new|chart). */
+  function arrangePopular(list, o) {
+    const p = Object.assign({ sort: 'chart', noShorts: false, blocked: {}, now: Date.now() }, o || {});
+    const seen = new Set();
+    let out = list.filter(v => v && !seen.has(v.id) && seen.add(v.id) && !p.blocked[v.channelId] && !(p.noShorts && isShort(v)));
+    const key = { views: v => v.views || 0, rate: v => viewsPerHour(v, p.now), new: v => v.publishedAt }[p.sort];
+    if (key) out = out.slice().sort((a, b) => key(b) - key(a));
+    return out;
+  }
+
   function medianViews(videos) {
     const v = videos.map(x => x.views || 0).sort((a, b) => a - b);
     return v.length ? v[Math.floor(v.length / 2)] : 0;
@@ -306,5 +332,5 @@
   }
 
   return { DEFAULT_SEEDS, SAME_TOPICS, NEW_INTERESTS, GENRES, extractChannelRefs, historyChannels, matchSeed,
-    pickTopics, mix, engagement, popularity, medianViews, runDiscovery, koCount, timeAgo, duration, normName };
+    pickTopics, mix, engagement, popularity, medianViews, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, viewsPerHour, arrangePopular, koCount, timeAgo, duration, normName };
 });

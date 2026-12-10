@@ -53,6 +53,11 @@
   .sortbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--sub); margin: 4px 0; }
   .sortbar button { padding: 4px 10px; font-size: 12px; background: var(--chip); }
   .sortbar button.on { background: var(--ink); color: var(--bg); }
+  .sortbar label { display: inline-flex; gap: 4px; align-items: center; }
+  .vgrid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 16px; }
+  .pv .rank { position: absolute; left: 5px; top: 5px; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; font-weight: bold; padding: 1px 6px; border-radius: 4px; }
+  .pv .vc { color: var(--sub); font-size: 12px; margin-top: 2px; }
+  .pv .vc a:hover { text-decoration: underline; }
   .sortbar select { background: var(--chip); color: var(--ink); border: 0; border-radius: 8px; padding: 4px 8px; font-size: 12px; }
   #status { color: var(--sub); font-size: 13px; min-height: 20px; margin: 6px 0; }
   #status.err { color: var(--accent); font-weight: bold; }
@@ -141,6 +146,7 @@
   <div class="bar" id="seedBar"></div>
   <div class="tabs">
     <button data-tab="new" class="on">새 후보</button>
+    <button data-tab="popular">인기 영상</button>
     <button data-tab="liked">관심·구독함</button>
     <button data-tab="blocked">제외</button>
   </div>
@@ -155,6 +161,18 @@
       <option value="10000">구독자 1만</option><option value="50000">구독자 5만</option>
       <option value="100000">구독자 10만</option><option value="500000">구독자 50만</option><option value="1000000">구독자 100만</option>
     </select>
+  </div>
+  <div class="sortbar" id="popBar" hidden>
+    <button data-period="chart" title="YouTube 한국 인기 차트(1단위)">실시간 인기</button>
+    <button data-period="24" title="최근 24시간에 올라온 영상 중 조회수 순(약 100단위)">24시간</button>
+    <button data-period="168" title="최근 7일에 올라온 영상 중 조회수 순(약 100단위)">7일</button>
+    <select id="popCat" title="분야"></select>
+    <label><input type="checkbox" id="noShorts"> 쇼츠 빼기</label>
+    <span style="margin-left:10px">정렬</span>
+    <button data-psort="chart">기본</button>
+    <button data-psort="views">조회수순</button>
+    <button data-psort="rate" title="올린 뒤 시간당 조회수">급상승순</button>
+    <button data-psort="new">최신순</button>
   </div>
   <div id="status"></div>
   <div id="notes"></div>
@@ -197,10 +215,10 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261211081642"></script>
-<script src="app/discover.js?v=20261211081642"></script>
-<script src="app/youtube-api.js?v=20261211081642"></script>
-<script src="app/demo-client.js?v=20261211081642"></script>
+<script src="app/analyze.js?v=20261211082831"></script>
+<script src="app/discover.js?v=20261211082831"></script>
+<script src="app/youtube-api.js?v=20261211082831"></script>
+<script src="app/demo-client.js?v=20261211082831"></script>
 <script>
 (() => {
   'use strict';
@@ -213,7 +231,7 @@
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (_) { return d; } };
   const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
   const state = Object.assign({ seeds: D.DEFAULT_SEEDS.map(name => ({ name })), liked: {}, blocked: {}, subscribed: {}, shown: {},
-    runCount: 0, genreIndex: 0, ratio: 7, sort: 'rec', minSubs: 50000, cards: [], notes: [] }, load(K.state, {}));
+    runCount: 0, genreIndex: 0, ratio: 7, sort: 'rec', minSubs: 50000, pop: { period: 'chart', cat: '', noShorts: false, sort: 'chart' }, cards: [], notes: [] }, load(K.state, {}));
   const saveState = () => { if (!demo) save(K.state, state); }; // 예시 화면에서는 저장하지 않음
 
   // IndexedDB: API 응답 저장·시청 기록 채널 목록
@@ -302,7 +320,8 @@
     return Api.makeClient({ key: localStorage.getItem(K.key) || '', cache: idb, usage });
   }
 
-  async function run() {
+  // append: 「더 찾기」 — 지금 목록 뒤에 이어 붙인다(이미 보여 준 채널은 빠짐)
+  async function run(append) {
     if (busy) return;
     if (!demo && !localStorage.getItem(K.key)) { openSettings(); return; }
     busy = true; $('runBtn').disabled = true; $('notes').textContent = '';
@@ -313,13 +332,16 @@
       if (demo && !state.seeds.length) state.seeds = [{ name: '예시 씨앗 1' }, { name: '예시 씨앗 2' }];
       if (!demo && !state.seeds.length) setStatus('씨앗(좋아하는 채널)이 없어 분야 검색으로만 찾습니다. 위 칸에 좋아하는 채널을 넣으면 출연·합방 채널도 찾습니다.');
       const r = await D.runDiscovery(client, state, {
-        ratio: state.ratio / 10, count: 20, minSubs: state.minSubs, watched: new Map(h ? h.watched : []),
+        ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, watched: new Map(h ? h.watched : []),
         onProgress: t => { setStatus(t + '…'); showQuota(); },
       });
       state.seeds = r.seeds; Object.assign(state, r.stateUpdate);
-      state.cards = r.cards; state.notes = r.notes;
+      const before = append ? (state.cards || []) : [];
+      const have = new Set(before.map(c => c.id));
+      state.cards = before.concat(r.cards.filter(c => !have.has(c.id))); state.notes = r.notes;
       saveState();
-      setStatus(r.cards.length ? '새 후보 ' + r.cards.length + '개' : '새 후보를 찾지 못했습니다. 씨앗을 더하거나 비율을 바꿔 보세요.');
+      const added = state.cards.length - before.length;
+      setStatus(added ? '새 후보 ' + (append ? added + '개 더해 ' : '') + state.cards.length + '개' : '새 후보를 찾지 못했습니다. 씨앗을 더하거나 비율·최소 규모를 바꿔 보세요.');
       tab = 'new'; renderTabs(); renderSeeds(); render();
     } catch (err) {
       setStatus(err.message || String(err), true);
@@ -331,7 +353,7 @@
       if (err.reason === 'keyInvalid' || err.reason === 'accessNotConfigured' || err.reason === 'noKey') openSettings();
     } finally { busy = false; $('runBtn').disabled = false; showQuota(); }
   }
-  $('runBtn').onclick = run;
+  $('runBtn').onclick = () => run(false);
 
   // ---- 카드 ----
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -388,8 +410,70 @@
     return art;
   }
 
+  // ---- 인기 영상 ----
+  const popCache = new Map(); // 기간·분야 → { list, more, pages }(이 화면을 연 동안만)
+  // 처음 받는 쪽 수: 인기 차트는 4쪽(200개, 4단위), 기간 검색은 1쪽(50개, 약 100단위)
+  const firstPages = period => period === 'chart' ? 4 : 1;
+  function moreButton(label, onClick) {
+    const w = el('div', 'empty'); w.style.gridColumn = '1 / -1'; w.style.padding = '18px 0';
+    const b = el('button', null, label); b.onclick = () => { b.disabled = true; onClick(); };
+    w.append(b); return w;
+  }
+  function popCard(v, rank) {
+    const a = el('div', 'v pv');
+    const link = ext(el('a'), 'https://www.youtube.com/watch?v=' + v.id);
+    const th = el('div', 'thumb');
+    if (v.thumb) { const im = el('img'); im.src = v.thumb; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; th.append(im); }
+    else { const ph = el('div', 'ph'); ph.style.background = 'linear-gradient(135deg, hsl(' + hue(v.id) + ' 50% 45%), hsl(' + (hue(v.id) + 60) % 360 + ' 55% 30%))'; th.append(ph); }
+    th.append(el('span', 'rank', String(rank)));
+    const d = D.duration(v.duration); if (d) th.append(el('span', 'dur', d));
+    link.append(th, el('div', 'vt', v.title)); link.title = v.title;
+    const ch = el('div', 'vc'); ch.append(ext(el('a', null, v.channelTitle || '채널'), 'https://www.youtube.com/channel/' + v.channelId));
+    const rate = D.viewsPerHour(v, Date.now());
+    const meta = ['조회수 ' + (v.views == null ? '비공개' : D.koCount(v.views) + '회'), D.timeAgo(v.publishedAt),
+      '시간당 ' + D.koCount(Math.round(rate)) + '회'];
+    a.append(link, ch, el('div', 'vm', meta.join(' · ')));
+    return a;
+  }
+  async function renderPopular() {
+    const grid = $('grid'); grid.className = 'grid vgrid'; grid.replaceChildren();
+    $('notes').textContent = '';
+    if (!demo && !localStorage.getItem(K.key)) { grid.append(el('div', 'empty', '「설정」에서 API 키를 넣거나 「예시로 보기」를 눌러 보세요.')); return; }
+    const p = state.pop, k = p.period + ':' + p.cat;
+    let got = popCache.get(k);
+    if (!got || got.loading) {
+      const pages = got ? got.pages : firstPages(p.period);
+      setStatus('인기 영상 받는 중…');
+      try {
+        const r = await makeClient().popularList(p.period, p.cat, pages);
+        got = { list: r.list, more: r.more, pages }; popCache.set(k, got); showQuota();
+      } catch (err) { setStatus(err.message || String(err), true); return; }
+      if (tab !== 'popular' || k !== state.pop.period + ':' + state.pop.cat) return; // 그사이 바뀜
+    }
+    const shown = D.arrangePopular(got.list, { sort: p.sort, noShorts: p.noShorts, blocked: state.blocked });
+    setStatus(shown.length ? '인기 영상 ' + shown.length + '개' + (p.period === 'chart' ? ' · YouTube 한국 인기 차트' : ' · 최근 ' + (p.period === '24' ? '24시간' : '7일') + ' 조회수 순') :
+      '이 분야는 영상이 없습니다(한국 인기 차트가 없는 분야일 수 있습니다). 다른 분야나 기간을 골라 보세요.');
+    shown.forEach((v, i) => grid.append(popCard(v, i + 1)));
+    if (got.more) grid.append(moreButton(p.period === 'chart' ? '더 보기 (+50개, 1단위)' : '더 보기 (+50개, 약 100단위)',
+      () => { popCache.set(k, { loading: true, pages: got.pages + 1 }); renderPopular(); }));
+  }
+  function renderPopBar() {
+    const p = state.pop;
+    document.querySelectorAll('#popBar [data-period]').forEach(b => b.classList.toggle('on', b.dataset.period === p.period));
+    document.querySelectorAll('#popBar [data-psort]').forEach(b => b.classList.toggle('on', b.dataset.psort === p.sort));
+    $('popCat').value = p.cat; $('noShorts').checked = p.noShorts;
+  }
+  $('popCat').append(...D.POPULAR_CATEGORIES.map(c => { const o = el('option', null, c.name); o.value = c.id; return o; }));
+  const popSet = patch => { Object.assign(state.pop, patch); saveState(); renderPopBar(); render(); };
+  document.querySelectorAll('#popBar [data-period]').forEach(b => b.onclick = () => popSet({ period: b.dataset.period }));
+  document.querySelectorAll('#popBar [data-psort]').forEach(b => b.onclick = () => popSet({ sort: b.dataset.psort }));
+  $('popCat').onchange = () => popSet({ cat: $('popCat').value });
+  $('noShorts').onchange = () => popSet({ noShorts: $('noShorts').checked });
+
   function render() {
-    const grid = $('grid'); grid.replaceChildren();
+    $('sortBar').hidden = tab === 'popular'; $('popBar').hidden = tab !== 'popular';
+    if (tab === 'popular') { renderPopBar(); renderPopular(); return; }
+    const grid = $('grid'); grid.className = 'grid'; grid.replaceChildren();
     let list;
     if (tab === 'new') list = state.cards || [];
     else if (tab === 'liked') list = Object.values(Object.assign({}, state.liked, state.subscribed)).sort((a, b) => b.at - a.at).map(m => m.card);
@@ -402,6 +486,7 @@
     }
     list = sortCards(list.filter(Boolean));
     list.forEach(c => grid.append(card(c)));
+    if (tab === 'new' && !busy) grid.append(moreButton('더 찾기 (+40개, 약 500~700단위)', () => run(true)));
   }
 
   // 정렬: 추천순은 찾은 순서(연결·인기 점수) 그대로

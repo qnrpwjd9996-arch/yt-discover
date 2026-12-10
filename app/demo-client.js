@@ -30,6 +30,10 @@
         uploads.set(ch.uploads, list);
       });
     }
+    // 인기 영상 예시: 모든 채널 영상에 조회수를 크게, 일부는 쇼츠
+    const popVids = [...vids.values()].map((v, i) => Object.assign({}, v, {
+      channelTitle: (channels.get(v.channelId) || {}).title || '', title: v.title.replace('최근 영상', '인기 영상') + (i % 5 === 0 ? ' #shorts' : ''),
+      views: v.views * 8 + i * 1000, duration: i % 5 === 0 ? 'PT45S' : v.duration, publishedAt: now - (2 + (i * 7) % 150) * 3600e3 }));
     const seedUploads = [{ videoId: 's1', title: '합방', description: '출연 @demo0 @demo1 @demo0\n문의 demo@example.com' }];
     return {
       searchChannel: async name => ({ id: id('seed-' + name), title: name }),
@@ -42,6 +46,13 @@
       },
       channelsByIds: async ids => ids.map(x => channels.get(x)).filter(Boolean),
       videos: async ids => ids.map(x => vids.get(x)).filter(Boolean),
+      popular: async cat => popVids.filter((v, i) => !cat || i % 3 === +cat % 3).slice(0, 50),
+      recentPopular: async (hours, cat) => popVids.filter(v => now - v.publishedAt <= hours * 3600e3).filter((v, i) => !cat || i % 3 === +cat % 3),
+      popularList: async (mode, cat, pages) => {
+        const all = (mode === 'chart' ? popVids : popVids.filter(v => now - v.publishedAt <= +mode * 3600e3)).filter((v, i) => !cat || i % 3 === +cat % 3);
+        const per = mode === 'chart' ? 50 : 20;
+        return { list: all.slice(0, per * pages), more: all.length > per * pages };
+      },
       usedToday: () => 0,
     };
   }

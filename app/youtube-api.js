@@ -9,7 +9,7 @@
 
   const BASE = 'https://www.googleapis.com/youtube/v3/';
   const DAY = 86400000;
-  const TTL = { channel: 7 * DAY, handle: 7 * DAY, sections: 7 * DAY, searchChannel: 30 * DAY, uploads: DAY, video: DAY, search: DAY };
+  const TTL = { channel: 7 * DAY, handle: 7 * DAY, sections: 7 * DAY, searchChannel: 30 * DAY, uploads: DAY, video: DAY, search: DAY, popular: 30 * 60e3 };
   const DAILY_QUOTA = 10000;
 
   // 할당량은 태평양 시간 자정에 초기화된다.
@@ -53,7 +53,7 @@
   function normVideo(it) {
     const sn = it.snippet || {}, st = it.statistics || {}, cd = it.contentDetails || {};
     return {
-      id: it.id, title: sn.title || '', channelId: sn.channelId || '', thumb: thumbOf(sn),
+      id: it.id, title: sn.title || '', channelId: sn.channelId || '', channelTitle: sn.channelTitle || '', thumb: thumbOf(sn),
       publishedAt: Date.parse(sn.publishedAt) || 0, duration: cd.duration || '',
       views: st.viewCount == null ? null : +st.viewCount, likes: st.likeCount == null ? null : +st.likeCount,
       comments: st.commentCount == null ? null : +st.commentCount,
@@ -187,9 +187,61 @@
       });
     }
 
+    // 인기 영상을 쪽(page) 단위로 받는다. 쪽마다 30분 저장, 다음 쪽 표(nextPageToken)도 함께 저장.
+    //  chart: YouTube 한국 인기 차트(쪽당 1단위, 최대 4쪽 200개). 분야가 차트를 지원하지 않으면 빈 목록.
+    //  hours: 최근 N시간 안에 올라온 영상 중 조회수 순(검색 쪽당 100단위 + 영상 정보 1단위). 조회수는 새로 받는다.
+    async function popularPage(mode, categoryId, page) {
+      const k = 'pop:' + mode + ':' + (categoryId || '') + ':' + page;
+      const hit = await cache.get(k);
+      if (hit && now() - hit.t < TTL.popular) return hit.v;
+      let token = '';
+      if (page > 0) { const prev = await popularPage(mode, categoryId, page - 1); if (!prev.next) return { list: [], next: '' }; token = prev.next; }
+      let v;
+      if (mode === 'chart') {
+        const params = { part: 'snippet,statistics,contentDetails', chart: 'mostPopular', regionCode: 'KR', hl: 'ko', maxResults: 50 };
+        if (categoryId) params.videoCategoryId = categoryId;
+        if (token) params.pageToken = token;
+        try {
+          const body = await call('videos', params, 1);
+          v = { list: (body.items || []).map(normVideo), next: body.nextPageToken || '' };
+        } catch (e) {
+          if (e.status === 400 || e.status === 404) v = { list: [], next: '' }; // 한국에서 차트가 없는 분야
+          else throw e;
+        }
+      } else {
+        const params = { part: 'snippet', type: 'video', order: 'viewCount', regionCode: 'KR', relevanceLanguage: 'ko', maxResults: 50,
+          publishedAfter: new Date(now() - (+mode) * 3600e3).toISOString() };
+        if (categoryId) params.videoCategoryId = categoryId;
+        if (token) params.pageToken = token;
+        const body = await call('search', params, 100);
+        const ids = (body.items || []).map(it => it.id && it.id.videoId).filter(Boolean);
+        let list = [];
+        if (ids.length) {
+          const vb = await call('videos', { part: 'snippet,statistics,contentDetails', id: ids.join(','), maxResults: 50 }, 1);
+          const got = new Map((vb.items || []).map(it => [it.id, normVideo(it)]));
+          list = ids.map(id => got.get(id)).filter(Boolean);
+        }
+        v = { list, next: body.nextPageToken || '' };
+      }
+      await cache.set(k, { v, t: now() });
+      return v;
+    }
+    /** pages쪽까지 이어 붙인 목록과 더 있는지. mode: 'chart' 또는 시간 수(문자열·숫자). */
+    async function popularList(mode, categoryId, pages) {
+      const out = []; let more = true;
+      for (let i = 0; i < pages; i++) {
+        const r = await popularPage(String(mode), categoryId, i);
+        out.push(...r.list);
+        if (!r.next) { more = false; break; }
+      }
+      return { list: out, more };
+    }
+    const popular = async categoryId => (await popularList('chart', categoryId, 1)).list;
+    const recentPopular = async (hours, categoryId) => (await popularList(hours, categoryId, 1)).list;
+
     function usedToday() { const u = usage.get(); return u && u.date === pacificDate(now()) ? u.used : 0; }
 
-    return { channelsByIds, channelByHandle, searchChannel, uploads, videos, sections, searchVideos, usedToday };
+    return { channelsByIds, channelByHandle, searchChannel, uploads, videos, sections, searchVideos, popular, recentPopular, popularList, usedToday };
   }
 
   function memoryCache() {
