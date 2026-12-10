@@ -24,13 +24,16 @@
 
   function explain(status, body) {
     const err = (body && body.error) || {};
-    const reason = (err.errors && err.errors[0] && err.errors[0].reason) ||
-      (err.details && err.details[0] && err.details[0].reason) || '';
+    // 새 형식(details[].reason, 예: API_KEY_HTTP_REFERRER_BLOCKED)이 옛 형식(errors[].reason, 예: forbidden)보다 자세하다.
+    const detail = (err.details || []).map(d => d && d.reason).filter(Boolean)[0] || '';
+    const reason = detail || (err.errors && err.errors[0] && err.errors[0].reason) || '';
     const msg = String(err.message || '');
     if (/quota/i.test(reason)) return new ApiError('오늘 쓸 수 있는 YouTube API 할당량을 다 썼습니다. 한국 시간 오후 5시(여름에는 4시)에 다시 채워집니다.', 'quotaExceeded', status);
     if (/API_KEY_INVALID|keyInvalid/i.test(reason) || /API key not valid/i.test(msg)) return new ApiError('API 키가 올바르지 않습니다. 복사한 키를 다시 확인해 주세요.', 'keyInvalid', status);
     if (/accessNotConfigured|SERVICE_DISABLED/i.test(reason) || /has not been used|is disabled/i.test(msg)) return new ApiError('이 키의 Google Cloud 프로젝트에서 「YouTube Data API v3」를 사용 설정해 주세요.', 'accessNotConfigured', status);
-    if (/API_KEY_.*BLOCKED|forbidden/i.test(reason)) return new ApiError('이 키로는 YouTube Data API를 쓸 수 없습니다(키 제한 설정 확인).', reason, status);
+    if (/REFERRER_BLOCKED/i.test(reason) || (!detail && /referer .*blocked/i.test(msg))) return new ApiError('키의 웹사이트 제한에 이 주소가 없습니다. 설정 창에 나온 주소를 키의 「웹사이트 제한사항」에 넣어 주세요. 방금 바꿨다면 5분쯤 뒤에 다시 해 보세요.', 'referrerBlocked', status);
+    if (/SERVICE_BLOCKED/i.test(reason)) return new ApiError('키의 「API 제한사항」에 YouTube Data API v3가 없습니다. 키 설정에서 추가해 주세요.', 'serviceBlocked', status);
+    if (/API_KEY_.*BLOCKED|forbidden/i.test(reason)) return new ApiError('이 키로는 YouTube Data API를 쓸 수 없습니다(키 제한 설정 확인, 사유: ' + reason + ').', reason, status);
     return new ApiError('YouTube API 오류(' + status + '): ' + (msg || reason || '알 수 없음'), reason || 'unknown', status);
   }
 
@@ -77,7 +80,8 @@
     async function call(path, params, units) {
       const q = new URLSearchParams(Object.assign({}, params, { key }));
       spend(units); // 실패한 요청도 할당량을 쓴다
-      const res = await fetchFn(BASE + path + '?' + q.toString());
+      // 키의 웹사이트 제한은 경로(/yt-discover/*)까지 본다. 브라우저 기본값은 사이트 이름만 보내므로 전체 주소를 보낸다.
+      const res = await fetchFn(BASE + path + '?' + q.toString(), { referrerPolicy: 'no-referrer-when-downgrade' });
       let body = null;
       try { body = await res.json(); } catch (_) { body = null; }
       if (!res.ok) throw explain(res.status, body);
