@@ -53,6 +53,7 @@
   .sortbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--sub); margin: 4px 0; }
   .sortbar button { padding: 4px 10px; font-size: 12px; background: var(--chip); }
   .sortbar button.on { background: var(--ink); color: var(--bg); }
+  .sortbar[hidden] { display: none; }
   .sortbar label { display: inline-flex; gap: 4px; align-items: center; }
   .vgrid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 16px; }
   .pv .rank { position: absolute; left: 5px; top: 5px; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; font-weight: bold; padding: 1px 6px; border-radius: 4px; }
@@ -215,10 +216,10 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261211082831"></script>
-<script src="app/discover.js?v=20261211082831"></script>
-<script src="app/youtube-api.js?v=20261211082831"></script>
-<script src="app/demo-client.js?v=20261211082831"></script>
+<script src="app/analyze.js?v=20261211082928"></script>
+<script src="app/discover.js?v=20261211082928"></script>
+<script src="app/youtube-api.js?v=20261211082928"></script>
+<script src="app/demo-client.js?v=20261211082928"></script>
 <script>
 (() => {
   'use strict';
@@ -351,7 +352,7 @@
         det.append(sum, pre); $('status').append(det);
       }
       if (err.reason === 'keyInvalid' || err.reason === 'accessNotConfigured' || err.reason === 'noKey') openSettings();
-    } finally { busy = false; $('runBtn').disabled = false; showQuota(); }
+    } finally { busy = false; $('runBtn').disabled = false; showQuota(); if (tab === 'new') render(); } // 「더 찾기」 버튼 다시 보이기
   }
   $('runBtn').onclick = () => run(false);
 
