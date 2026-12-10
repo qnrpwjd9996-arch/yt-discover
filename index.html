@@ -217,10 +217,10 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261211083143"></script>
-<script src="app/discover.js?v=20261211083143"></script>
-<script src="app/youtube-api.js?v=20261211083143"></script>
-<script src="app/demo-client.js?v=20261211083143"></script>
+<script src="app/analyze.js?v=20261211084642"></script>
+<script src="app/discover.js?v=20261211084642"></script>
+<script src="app/youtube-api.js?v=20261211084642"></script>
+<script src="app/demo-client.js?v=20261211084642"></script>
 <script>
 (() => {
   'use strict';
@@ -437,27 +437,37 @@
     a.append(link, ch, el('div', 'vm', meta.join(' · ')));
     return a;
   }
+  // 걸러낸 뒤(쇼츠·👎·중복) 보이는 영상 수
+  const popShown = list => D.arrangePopular(list, { sort: state.pop.sort, noShorts: state.pop.noShorts, blocked: state.blocked });
   async function renderPopular() {
-    const grid = $('grid'); grid.className = 'grid vgrid'; grid.replaceChildren();
+    const grid = $('grid'); grid.className = 'grid vgrid';
     $('notes').textContent = '';
-    if (!demo && !localStorage.getItem(K.key)) { grid.append(el('div', 'empty', '「설정」에서 API 키를 넣거나 「예시로 보기」를 눌러 보세요.')); return; }
+    if (!demo && !localStorage.getItem(K.key)) { grid.replaceChildren(el('div', 'empty', '「설정」에서 API 키를 넣거나 「예시로 보기」를 눌러 보세요.')); return; }
     const p = state.pop, k = p.period + ':' + p.cat;
     let got = popCache.get(k);
     if (!got || got.loading) {
-      const pages = got ? got.pages : firstPages(p.period);
+      if (!got) grid.replaceChildren(); // 「더 보기」 중에는 지금 목록을 그대로 두어 화면 위치를 지킨다
+      // 「더 보기」는 걸러낸 뒤 보이는 수가 목표(지금 + 50)에 닿을 때까지 다음 쪽을 더 받는다(한 번에 최대 4쪽, 검색은 3쪽)
+      let pages = got ? got.pages : firstPages(p.period);
+      const target = got ? got.target : 1, maxPages = pages + (p.period === 'chart' ? 3 : 2);
       setStatus('인기 영상 받는 중…');
       try {
-        const r = await makeClient().popularList(p.period, p.cat, pages);
+        const client = makeClient();
+        let r = await client.popularList(p.period, p.cat, pages);
+        while (r.more && popShown(r.list).length < target && pages < maxPages) {
+          pages++; r = await client.popularList(p.period, p.cat, pages);
+        }
         got = { list: r.list, more: r.more, pages }; popCache.set(k, got); showQuota();
-      } catch (err) { setStatus(err.message || String(err), true); return; }
+      } catch (err) { setStatus(err.message || String(err), true); popCache.delete(k); return; }
       if (tab !== 'popular' || k !== state.pop.period + ':' + state.pop.cat) return; // 그사이 바뀜
     }
-    const shown = D.arrangePopular(got.list, { sort: p.sort, noShorts: p.noShorts, blocked: state.blocked });
-    setStatus(shown.length ? '인기 영상 ' + shown.length + '개' + (p.period === 'chart' ? ' · YouTube 한국 인기 차트' : ' · 최근 ' + (p.period === '24' ? '24시간' : '7일') + ' 조회수 순') :
+    const shown = popShown(got.list);
+    setStatus(shown.length ? '인기 영상 ' + shown.length + '개' + (p.period === 'chart' ? ' · YouTube 한국 인기 차트' : ' · 최근 ' + (p.period === '24' ? '24시간' : '7일') + ' 조회수 순') +
+      (got.more ? '' : ' · 여기까지가 전부입니다') :
       '이 분야는 영상이 없습니다(한국 인기 차트가 없는 분야일 수 있습니다). 다른 분야나 기간을 골라 보세요.');
-    shown.forEach((v, i) => grid.append(popCard(v, i + 1)));
-    if (got.more) grid.append(moreButton(p.period === 'chart' ? '더 보기 (+50개, 1단위)' : '더 보기 (+50개, 약 100단위)',
-      () => { popCache.set(k, { loading: true, pages: got.pages + 1 }); renderPopular(); }));
+    grid.replaceChildren(...shown.map((v, i) => popCard(v, i + 1)));
+    if (got.more) grid.append(moreButton(p.period === 'chart' ? '더 보기 (+50개, 1~4단위)' : '더 보기 (+50개, 약 100~300단위)',
+      () => { popCache.set(k, { loading: true, pages: got.pages + 1, target: shown.length + 50 }); renderPopular(); }));
   }
   function renderPopBar() {
     const p = state.pop;
