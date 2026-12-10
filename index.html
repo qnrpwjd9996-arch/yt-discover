@@ -50,6 +50,10 @@
 
   .tabs { display: flex; gap: 8px; margin: 14px 0 6px; }
   .tabs button.on { background: var(--ink); color: var(--bg); }
+  .sortbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--sub); margin: 4px 0; }
+  .sortbar button { padding: 4px 10px; font-size: 12px; background: var(--chip); }
+  .sortbar button.on { background: var(--ink); color: var(--bg); }
+  .sortbar select { background: var(--chip); color: var(--ink); border: 0; border-radius: 8px; padding: 4px 8px; font-size: 12px; }
   #status { color: var(--sub); font-size: 13px; min-height: 20px; margin: 6px 0; }
   #status.err { color: var(--accent); font-weight: bold; }
   #notes { color: var(--sub); font-size: 12px; margin: 0 0 8px; }
@@ -140,6 +144,18 @@
     <button data-tab="liked">관심·구독함</button>
     <button data-tab="blocked">제외</button>
   </div>
+  <div class="sortbar" id="sortBar">
+    <span>정렬</span>
+    <button data-sort="rec" class="on">추천순</button>
+    <button data-sort="subs">구독자순</button>
+    <button data-sort="views">조회수순</button>
+    <button data-sort="new">최신순</button>
+    <span style="margin-left:10px">최소 규모</span>
+    <select id="minSubs" title="다음 찾기부터 이보다 작은 채널은 뺍니다">
+      <option value="10000">구독자 1만</option><option value="50000">구독자 5만</option>
+      <option value="100000">구독자 10만</option><option value="500000">구독자 50만</option><option value="1000000">구독자 100만</option>
+    </select>
+  </div>
   <div id="status"></div>
   <div id="notes"></div>
   <div class="grid" id="grid"></div>
@@ -181,10 +197,10 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261210172724"></script>
-<script src="app/discover.js?v=20261210172724"></script>
-<script src="app/youtube-api.js?v=20261210172724"></script>
-<script src="app/demo-client.js?v=20261210172724"></script>
+<script src="app/analyze.js?v=20261211081642"></script>
+<script src="app/discover.js?v=20261211081642"></script>
+<script src="app/youtube-api.js?v=20261211081642"></script>
+<script src="app/demo-client.js?v=20261211081642"></script>
 <script>
 (() => {
   'use strict';
@@ -197,7 +213,7 @@
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (_) { return d; } };
   const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
   const state = Object.assign({ seeds: D.DEFAULT_SEEDS.map(name => ({ name })), liked: {}, blocked: {}, subscribed: {}, shown: {},
-    runCount: 0, genreIndex: 0, ratio: 7, cards: [], notes: [] }, load(K.state, {}));
+    runCount: 0, genreIndex: 0, ratio: 7, sort: 'rec', minSubs: 50000, cards: [], notes: [] }, load(K.state, {}));
   const saveState = () => { if (!demo) save(K.state, state); }; // 예시 화면에서는 저장하지 않음
 
   // IndexedDB: API 응답 저장·시청 기록 채널 목록
@@ -297,7 +313,7 @@
       if (demo && !state.seeds.length) state.seeds = [{ name: '예시 씨앗 1' }, { name: '예시 씨앗 2' }];
       if (!demo && !state.seeds.length) setStatus('씨앗(좋아하는 채널)이 없어 분야 검색으로만 찾습니다. 위 칸에 좋아하는 채널을 넣으면 출연·합방 채널도 찾습니다.');
       const r = await D.runDiscovery(client, state, {
-        ratio: state.ratio / 10, count: 20, watched: new Map(h ? h.watched : []),
+        ratio: state.ratio / 10, count: 20, minSubs: state.minSubs, watched: new Map(h ? h.watched : []),
         onProgress: t => { setStatus(t + '…'); showQuota(); },
       });
       state.seeds = r.seeds; Object.assign(state, r.stateUpdate);
@@ -384,8 +400,24 @@
         tab === 'liked' ? '👍 관심이나 구독함을 누른 채널이 여기에 모입니다. 다음 찾기부터 씨앗으로도 쓰입니다.' : '👎 제외한 채널은 다시 나오지 않습니다.'));
       return;
     }
-    list.filter(Boolean).forEach(c => grid.append(card(c)));
+    list = sortCards(list.filter(Boolean));
+    list.forEach(c => grid.append(card(c)));
   }
+
+  // 정렬: 추천순은 찾은 순서(연결·인기 점수) 그대로
+  function sortCards(list) {
+    const med = c => { const v = (c.videos || []).map(x => x.views || 0).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : 0; };
+    const key = { subs: c => (c.channel && c.channel.subs) || 0, views: med,
+      new: c => ((c.videos || [])[0] || {}).publishedAt || 0 }[state.sort];
+    return key ? list.slice().sort((a, b) => key(b) - key(a)) : list;
+  }
+  function renderSort() {
+    document.querySelectorAll('#sortBar button').forEach(b => b.classList.toggle('on', b.dataset.sort === state.sort));
+    $('minSubs').value = String(state.minSubs);
+  }
+  document.querySelectorAll('#sortBar button').forEach(b => b.onclick = () => { state.sort = b.dataset.sort; saveState(); renderSort(); render(); });
+  $('minSubs').onchange = () => { state.minSubs = +$('minSubs').value; saveState(); setStatus('다음 「찾기」부터 구독자 ' + D.koCount(state.minSubs) + ' 미만 채널은 뺍니다.'); };
+  renderSort();
 
   function renderTabs() { document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab)); }
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderTabs(); render(); });

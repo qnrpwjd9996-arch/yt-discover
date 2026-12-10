@@ -110,6 +110,13 @@
     return Math.min(2, med / subs);
   }
 
+  // 인기 점수: 10만 기준 로그(1만 → 0, 10만 → 1, 100만 → 2). 작은 채널이 위로 오지 않게.
+  function popularity(n) { return n > 0 ? Math.max(0, Math.log10(n / 10000)) : 0; }
+  function medianViews(videos) {
+    const v = videos.map(x => x.views || 0).sort((a, b) => a - b);
+    return v.length ? v[Math.floor(v.length / 2)] : 0;
+  }
+
   // 비율대로 섞기. 한쪽이 모자라면 다른 쪽으로 채우고 알린다.
   function mix(cands, ratio, count) {
     const same = cands.filter(c => c.pool === 'same').sort((a, b) => b.score - a.score);
@@ -137,11 +144,13 @@
    *           sections(channelId), searchVideos(q, opts) }  — 모두 Promise
    * state: { seeds:[{name,id,title}], liked:{id:meta}, blocked:{id:meta}, subscribed:{id:meta}, shown:{id:[run]},
    *          runCount, genreIndex }
-   * opts: { ratio(0~1, 같은 결 비율), count, watched(Map id→횟수), now, minSubs, onProgress(text) }
+   * opts: { ratio(0~1, 같은 결 비율), count, watched(Map id→횟수), now, minSubs(구독자 하한),
+   *         minViews(최근 영상 조회수 중앙값 하한, 기본 minSubs÷5), onProgress(text) }
    * 반환: { cards, notes, seeds(갱신), stateUpdate }
    */
   async function runDiscovery(client, state, opts) {
-    const o = Object.assign({ ratio: 0.7, count: 20, now: Date.now(), minSubs: 1000, maxHandles: 40 }, opts || {});
+    const o = Object.assign({ ratio: 0.7, count: 20, now: Date.now(), minSubs: 50000, maxHandles: 40 }, opts || {});
+    if (o.minViews == null) o.minViews = Math.round(o.minSubs / 5);
     const progress = o.onProgress || (() => {});
     const watched = o.watched || new Map();
     const run = (state.runCount || 0) + 1;
@@ -216,7 +225,7 @@
 
     // 6) 채널 정보(50개씩 1단위) → 구독자·Topic·최소 규모 거르기. 상위 후보만.
     cands.sort((a, b) => b.score - a.score);
-    const pre = cands.filter(c => c.pool === 'same').slice(0, o.count * 2).concat(cands.filter(c => c.pool === 'fresh').slice(0, o.count * 2));
+    const pre = cands.filter(c => c.pool === 'same').slice(0, o.count * 4).concat(cands.filter(c => c.pool === 'fresh').slice(0, o.count * 4));
     progress('채널 정보 받는 중');
     const infos = await client.channelsByIds(pre.map(c => c.id));
     const infoById = new Map(infos.map(x => [x.id, x]));
@@ -226,11 +235,13 @@
       if (!info || / - Topic$/.test(info.title)) continue;
       if (!info.hiddenSubs && info.subs < o.minSubs) continue;
       if (info.videoCount === 0) continue;
-      detailed.push(Object.assign(c, { info }));
+      // 규모가 클수록 위로(같은 연결 점수면 큰 채널 먼저). 구독자 숨김은 중간값.
+      detailed.push(Object.assign(c, { info, score: c.score + 1.5 * (info.hiddenSubs ? 0.5 : popularity(info.subs)) }));
     }
+    const tooSmall = pre.length - detailed.length;
 
     // 7) 최근 영상 3개(채널당 1단위 + 영상 50개당 1단위), 90일 넘게 쉬면 뺌
-    const first = mix(detailed, o.ratio, Math.min(detailed.length, Math.ceil(o.count * 1.5))).list;
+    const first = mix(detailed, o.ratio, Math.min(detailed.length, o.count * 2)).list;
     progress('최근 영상 받는 중');
     const recentIds = new Map();
     for (const c of first) {
@@ -240,14 +251,18 @@
     const vids = await client.videos([].concat(...recentIds.values()));
     const vidById = new Map(vids.map(v => [v.id, v]));
     const cards = [];
+    let lowViews = 0;
     for (const c of first) {
       const recent = (recentIds.get(c.id) || []).map(id => vidById.get(id)).filter(Boolean);
       if (!recent.length || o.now - recent[0].publishedAt > 90 * DAY) continue;
+      const med = medianViews(recent);
+      if (med < o.minViews) { lowViews++; continue; } // 구독자는 많아도 요즘 영상이 안 보이는 채널
       const eng = engagement(c.info.hiddenSubs ? 0 : c.info.subs, recent);
-      cards.push({ id: c.id, pool: c.pool, score: c.score + eng * 2, reasons: c.reasons.slice(0, 3), channel: c.info, videos: recent });
+      cards.push({ id: c.id, pool: c.pool, score: c.score + eng * 2 + 2 * popularity(med), reasons: c.reasons.slice(0, 3), channel: c.info, videos: recent });
     }
     const mixed = mix(cards, o.ratio, o.count);
     notes.push(...mixed.notes);
+    if (tooSmall + lowViews) notes.push('구독자 ' + koCount(o.minSubs) + ' 미만이거나 최근 조회수가 적은 채널 ' + (tooSmall + lowViews) + '개는 뺐습니다.');
     if (skippedWatched) notes.push('이미 본 채널 ' + skippedWatched + '개는 뺐습니다.');
 
     const shown = Object.assign({}, state.shown || {});
@@ -291,5 +306,5 @@
   }
 
   return { DEFAULT_SEEDS, SAME_TOPICS, NEW_INTERESTS, GENRES, extractChannelRefs, historyChannels, matchSeed,
-    pickTopics, mix, engagement, runDiscovery, koCount, timeAgo, duration, normName };
+    pickTopics, mix, engagement, popularity, medianViews, runDiscovery, koCount, timeAgo, duration, normName };
 });

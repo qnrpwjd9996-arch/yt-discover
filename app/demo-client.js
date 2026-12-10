@@ -15,7 +15,7 @@
     for (const pool of ['same', 'fresh']) {
       NAMES[pool].forEach(name => {
         const k = 'demo' + (n++);
-        const subs = n % 7 === 0 ? null : Math.round(3000 + Math.pow((n * 37) % 23, 3) * 120);
+        const subs = n % 7 === 0 ? null : Math.round(30000 + Math.pow((n * 37) % 23, 3) * 300);
         const ch = { id: id(k), title: name, handle: '@' + k, thumb: '', subs, hiddenSubs: subs == null, videoCount: 40 + n * 13,
           viewCount: 1, uploads: 'UU' + id(k).slice(2), pool };
         channels.set(ch.id, ch); all.push(ch);
