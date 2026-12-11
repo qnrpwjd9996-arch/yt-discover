@@ -62,6 +62,8 @@
   .grid.vgrid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 16px; }
   @media (max-width: 640px) { .grid.vgrid { grid-template-columns: 1fr 1fr; gap: 14px 10px; } .vgrid .vt { font-size: 12px; } } /* 휴대폰: 두 줄로 많이 보며 고르기 */
   .pv.seen { opacity: .45; }
+  .why span.taste { color: var(--ok); }
+  .tasteToggle small { color: var(--sub); }
   .pv .rank { position: absolute; left: 5px; top: 5px; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; font-weight: bold; padding: 1px 6px; border-radius: 4px; }
   .pv .vc { color: var(--sub); font-size: 12px; margin-top: 2px; }
   .pv .vc a:hover { text-decoration: underline; }
@@ -163,6 +165,7 @@
     <button data-sort="subs">구독자순</button>
     <button data-sort="views">조회수순</button>
     <button data-sort="new">최신순</button>
+    <label class="tasteToggle" title="👍 관심·구독함·👎 제외·눌러 본 영상으로 순서를 바꿉니다(10개 중 3개는 취향과 상관없이)"><input type="checkbox"> 취향 반영 <small></small></label>
     <span style="margin-left:10px">최소 규모</span>
     <select id="minSubs" title="다음 찾기부터 이보다 작은 채널은 뺍니다">
       <option value="10000">구독자 1만</option><option value="50000">구독자 5만</option>
@@ -177,6 +180,7 @@
     <input type="text" id="myTopics" hidden placeholder="내 분야: 축구, 역사, 미스테리 (쉼표로)" title="키워드마다 최근 인기 영상을 찾아 섞습니다(키워드당 약 100단위)">
     <label><input type="checkbox" id="noShorts"> 쇼츠 빼기</label>
     <label title="이 앱에서 눌러 본 영상"><input type="checkbox" id="hideSeen"> 본 영상 빼기</label>
+    <label class="tasteToggle" title="기본 순서에서 👍 관심·구독함·👎 제외·눌러 본 영상으로 순서를 바꿉니다(10개 중 3개는 원래 순서)"><input type="checkbox"> 취향 반영 <small></small></label>
     <span style="margin-left:10px">정렬</span>
     <button data-psort="chart">기본</button>
     <button data-psort="views">조회수순</button>
@@ -224,14 +228,15 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261211102516"></script>
-<script src="app/discover.js?v=20261211102516"></script>
-<script src="app/youtube-api.js?v=20261211102516"></script>
-<script src="app/demo-client.js?v=20261211102516"></script>
+<script src="app/analyze.js?v=20261211104212"></script>
+<script src="app/discover.js?v=20261211104212"></script>
+<script src="app/youtube-api.js?v=20261211104212"></script>
+<script src="app/demo-client.js?v=20261211104212"></script>
+<script src="app/taste.js?v=20261211104212"></script>
 <script>
 (() => {
   'use strict';
-  const D = window.YTDiscover, Api = window.YTApi, Ins = window.YTInsight;
+  const D = window.YTDiscover, Api = window.YTApi, Ins = window.YTInsight, T = window.YTTaste;
   const $ = id => document.getElementById(id);
   const K = { state: 'yt-discover-state', key: 'yt-discover-key', usage: 'yt-discover-usage' };
   let tab = 'new', busy = false, demo = false;
@@ -240,9 +245,22 @@
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (_) { return d; } };
   const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
   const state = Object.assign({ seeds: D.DEFAULT_SEEDS.map(name => ({ name })), liked: {}, blocked: {}, subscribed: {}, shown: {},
-    runCount: 0, genreIndex: 0, ratio: 7, sort: 'rec', minSubs: 50000, pop: { period: 'chart', cat: '', noShorts: false, hideSeen: true, sort: 'chart', topics: '' }, seen: {}, cards: [], notes: [] }, load(K.state, {}));
+    runCount: 0, genreIndex: 0, ratio: 7, sort: 'rec', minSubs: 50000, pop: { period: 'chart', cat: '', noShorts: false, hideSeen: true, sort: 'chart', topics: '' }, seen: {}, seenF: [], tasteOn: true, cards: [], notes: [] }, load(K.state, {}));
   if (state.pop.hideSeen == null) state.pop.hideSeen = true; // 예전 저장본에 없던 설정
   if (!state.seen) state.seen = {};
+  if (!state.seenF) state.seenF = [];
+  if (state.tasteOn == null) state.tasteOn = true;
+  // 취향 모델: 관심·구독함·제외 카드와 본 영상 특징에서 그때그때 계산(저장하지 않음)
+  const taste = () => T.build(state);
+  const tasteOn = () => state.tasteOn;
+  let cardTaste = null; // 한 번 그릴 때 쓰는 모델(카드마다 다시 계산하지 않게)
+  function renderTasteToggles() {
+    const m = taste();
+    document.querySelectorAll('.tasteToggle').forEach(l => {
+      l.querySelector('input').checked = state.tasteOn;
+      l.querySelector('small').textContent = m.ready ? '(신호 ' + m.signals + '개)' : '(신호 ' + m.signals + '/' + T.READY + ', 모이면 반영)';
+    });
+  }
   const saveState = () => { if (!demo) save(K.state, state); }; // 예시 화면에서는 저장하지 않음
 
   // IndexedDB: API 응답 저장·시청 기록 채널 목록
@@ -383,6 +401,7 @@
       ' · 동영상 ' + ch.videoCount.toLocaleString('ko-KR') + '개' + (ch.handle ? ' · ' + ch.handle : ''));
     const why = el('div', 'why');
     (c.reasons || []).forEach(r => why.append(el('span', null, r)));
+    if (tasteOn()) { const tr = T.reasons(cardTaste || taste(), T.cardFeatures(c)); if (tr.length) why.append(el('span', 'taste', '취향: ' + tr.join('·'))); }
     info.append(name, stats, why);
     head.append(av, info, el('span', 'pool ' + c.pool, c.pool === 'same' ? '같은 결' : '새 분야'));
     art.append(head);
@@ -390,6 +409,7 @@
     const vids = el('div', 'vids');
     for (const v of c.videos || []) {
       const a = ext(el('a', 'v'), 'https://www.youtube.com/watch?v=' + v.id);
+      a.addEventListener('click', () => markSeen(v.id, null, Object.assign({ channelId: ch.id }, v)));
       const th = el('div', 'thumb');
       if (v.thumb) { const im = el('img'); im.src = v.thumb; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; th.append(im); }
       else { const ph = el('div', 'ph'); ph.style.background = 'linear-gradient(135deg, hsl(' + hue(v.id) + ' 50% 45%), hsl(' + (hue(v.id) + 60) % 360 + ' 55% 30%))'; th.append(ph); }
@@ -435,7 +455,7 @@
     const a = el('div', 'v pv');
     const link = ext(el('a'), 'https://www.youtube.com/watch?v=' + v.id);
     if (state.seen[v.id]) a.classList.add('seen');
-    link.addEventListener('click', () => markSeen(v.id, a));
+    link.addEventListener('click', () => markSeen(v.id, a, v));
     const th = el('div', 'thumb');
     if (v.thumb) { const im = el('img'); im.src = v.thumb; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; th.append(im); }
     else { const ph = el('div', 'ph'); ph.style.background = 'linear-gradient(135deg, hsl(' + hue(v.id) + ' 50% 45%), hsl(' + (hue(v.id) + 60) % 360 + ' 55% 30%))'; th.append(ph); }
@@ -451,6 +471,7 @@
     const rate = D.viewsPerHour(v, Date.now());
     const meta = ['조회수 ' + (v.views == null ? '비공개' : D.koCount(v.views) + '회'), D.timeAgo(v.publishedAt),
       '시간당 ' + D.koCount(Math.round(rate)) + '회'];
+    if (tasteOn()) { const tr = T.reasons(cardTaste || taste(), T.videoFeatures(v)); if (tr.length) meta.push('취향: ' + tr.join('·')); }
     a.append(link, ch, el('div', 'vm', meta.join(' · ')));
     return a;
   }
@@ -471,15 +492,21 @@
     btn.disabled = false;
   }
   // 본 영상: 눌러 본 영상 ID와 시각(최근 5000개까지). 지금 화면에선 흐리게, 다음에 그릴 때 「본 영상 빼기」면 뺀다.
-  function markSeen(id, node) {
+  function markSeen(id, node, v) {
     state.seen[id] = Date.now();
+    if (v) { // 본 영상의 특징(분야·길이·제목 단어·채널)을 취향 학습에 약하게(0.3) 쓴다. 최근 300개.
+      state.seenF = (state.seenF || []).filter(x => x.id !== id).concat([{ id, f: T.videoFeatures(v) }]).slice(-300);
+    }
     const ids = Object.keys(state.seen);
     if (ids.length > 5000) ids.sort((a, b) => state.seen[a] - state.seen[b]).slice(0, ids.length - 5000).forEach(x => delete state.seen[x]);
     saveState(); if (node) node.classList.add('seen');
   }
   // 걸러낸 뒤(쇼츠·👎·본 영상·중복) 보이는 영상 수
-  const popShown = list => D.arrangePopular(list, { sort: state.pop.sort, noShorts: state.pop.noShorts, blocked: state.blocked,
-    seen: state.seen, hideSeen: state.pop.hideSeen });
+  const popShown = list => {
+    const out = D.arrangePopular(list, { sort: state.pop.sort, noShorts: state.pop.noShorts, blocked: state.blocked,
+      seen: state.seen, hideSeen: state.pop.hideSeen });
+    return state.pop.sort === 'chart' && tasteOn() ? T.blend(taste(), out, T.videoFeatures) : out; // 기본 순서에 취향 반영
+  };
   // 전체 분야 모아 보기: 실시간 차트는 분야마다 받아 순위대로 섞는다(분야당 쪽 수 = pages, 분야 14개 × 1단위).
   // 24시간·7일 검색은 분야마다 100단위라 비싸서 「전체」 검색 하나로 받는다.
   // 내 분야: 키워드마다 검색해 섞는다(실시간을 고르면 24시간으로). 키워드당 쪽마다 약 101단위.
@@ -529,6 +556,7 @@
     setStatus(shown.length ? '인기 영상 ' + shown.length + '개' + (p.cat === 'mine' ? ' · 내 분야 ' + n + '개, 최근 ' + (p.period === '168' ? '7일' : '24시간') + ' 조회수 순' : p.period === 'chart' ? ' · YouTube 한국 인기 차트' + (p.cat === 'all' ? '(분야 14개 모아 보기)' : '') : ' · 최근 ' + (p.period === '24' ? '24시간' : '7일') + ' 조회수 순') +
       (got.more ? '' : ' · 여기까지가 전부입니다') :
       '이 분야는 영상이 없습니다(한국 인기 차트가 없는 분야일 수 있습니다). 다른 분야나 기간을 골라 보세요.');
+    cardTaste = tasteOn() ? taste() : null;
     grid.replaceChildren(...shown.map((v, i) => popCard(v, i + 1)));
     if (got.more) {
       const mb = moreButton(p.cat === 'mine' ? '더 보기 (키워드마다 +50개, 약 ' + n * 100 + '단위)' : p.period !== 'chart' ? '더 보기 (+50개, 약 100~300단위)' : p.cat === 'all' ? '더 보기 (분야마다 +50개, 약 14단위)' : '더 보기 (+50개, 1~4단위)',
@@ -568,6 +596,7 @@
   $('hideSeen').onchange = () => popSet({ hideSeen: $('hideSeen').checked });
 
   function render() {
+    cardTaste = tasteOn() ? taste() : null; renderTasteToggles();
     $('sortBar').hidden = tab === 'popular'; $('popBar').hidden = tab !== 'popular';
     if (tab === 'popular') { renderPopBar(); renderPopular(); return; }
     const grid = $('grid'); grid.className = 'grid'; grid.replaceChildren();
@@ -591,7 +620,8 @@
     const med = c => { const v = (c.videos || []).map(x => x.views || 0).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : 0; };
     const key = { subs: c => (c.channel && c.channel.subs) || 0, views: med,
       new: c => ((c.videos || [])[0] || {}).publishedAt || 0 }[state.sort];
-    return key ? list.slice().sort((a, b) => key(b) - key(a)) : list;
+    if (key) return list.slice().sort((a, b) => key(b) - key(a));
+    return tasteOn() ? T.blend(taste(), list, T.cardFeatures) : list; // 추천순: 취향 반영(10칸 중 3칸은 원래 순서)
   }
   function renderSort() {
     document.querySelectorAll('#sortBar button').forEach(b => b.classList.toggle('on', b.dataset.sort === state.sort));
@@ -600,6 +630,7 @@
   document.querySelectorAll('#sortBar button').forEach(b => b.onclick = () => { state.sort = b.dataset.sort; saveState(); renderSort(); render(); });
   $('minSubs').onchange = () => { state.minSubs = +$('minSubs').value; saveState(); setStatus('다음 「찾기」부터 구독자 ' + D.koCount(state.minSubs) + ' 미만 채널은 뺍니다.'); };
   renderSort();
+  document.querySelectorAll('.tasteToggle input').forEach(i => i.onchange = () => { state.tasteOn = i.checked; saveState(); render(); });
 
   function renderTabs() { document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab)); }
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderTabs(); render(); });

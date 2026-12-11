@@ -53,7 +53,7 @@
   function normVideo(it) {
     const sn = it.snippet || {}, st = it.statistics || {}, cd = it.contentDetails || {};
     return {
-      id: it.id, title: sn.title || '', channelId: sn.channelId || '', channelTitle: sn.channelTitle || '', thumb: thumbOf(sn),
+      id: it.id, title: sn.title || '', channelId: sn.channelId || '', channelTitle: sn.channelTitle || '', categoryId: sn.categoryId || '', thumb: thumbOf(sn),
       publishedAt: Date.parse(sn.publishedAt) || 0, duration: cd.duration || '',
       views: st.viewCount == null ? null : +st.viewCount, likes: st.likeCount == null ? null : +st.likeCount,
       comments: st.commentCount == null ? null : +st.commentCount,
