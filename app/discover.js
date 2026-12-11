@@ -115,7 +115,7 @@
   // ---- 인기 영상 ----
   // 한국 인기 차트에서 쓰는 분야(YouTube 동영상 카테고리 ID)
   const POPULAR_CATEGORIES = [
-    { id: '', name: '전체' }, { id: 'all', name: '전체 분야 모아 보기' }, { id: '10', name: '음악' }, { id: '20', name: '게임' }, { id: '17', name: '스포츠' },
+    { id: '', name: '전체' }, { id: 'all', name: '전체 분야 모아 보기' }, { id: 'mine', name: '내 분야(키워드)' }, { id: '10', name: '음악' }, { id: '20', name: '게임' }, { id: '17', name: '스포츠' },
     { id: '24', name: '엔터테인먼트' }, { id: '23', name: '코미디' }, { id: '22', name: '인물·블로그' }, { id: '25', name: '뉴스·정치' },
     { id: '28', name: '과학기술' }, { id: '27', name: '교육' }, { id: '15', name: '동물' }, { id: '1', name: '영화·애니' },
     { id: '2', name: '자동차' }, { id: '26', name: '노하우·스타일' },
@@ -128,6 +128,12 @@
   function isShort(v) { const s = seconds(v.duration); return (s > 0 && s <= 180) || /#shorts?\b/i.test(v.title || ''); }
   // 시간당 조회수(올린 지 1시간 미만은 1시간으로)
   function viewsPerHour(v, now) { return (v.views || 0) / Math.max(1, ((now || Date.now()) - v.publishedAt) / 3600e3); }
+  // 내 분야 키워드: 쉼표·줄바꿈으로 나눠 중복 없이 최대 8개
+  function parseTopics(text) {
+    const out = [];
+    for (const t of String(text || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean)) if (!out.includes(t)) out.push(t);
+    return out.slice(0, 8);
+  }
   // 여러 목록을 순위대로 번갈아 합치기(1위들, 2위들 …) — 분야가 고르게 섞인다
   function mergeRoundRobin(lists) {
     const out = [], n = Math.max(0, ...lists.map(l => l.length));
@@ -339,5 +345,5 @@
   }
 
   return { DEFAULT_SEEDS, SAME_TOPICS, NEW_INTERESTS, GENRES, extractChannelRefs, historyChannels, matchSeed,
-    pickTopics, mix, engagement, popularity, medianViews, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, viewsPerHour, arrangePopular, mergeRoundRobin, koCount, timeAgo, duration, normName };
+    pickTopics, mix, engagement, popularity, medianViews, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, viewsPerHour, arrangePopular, mergeRoundRobin, parseTopics, koCount, timeAgo, duration, normName };
 });

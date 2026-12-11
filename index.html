@@ -53,7 +53,11 @@
   .sortbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--sub); margin: 4px 0; }
   .sortbar button { padding: 4px 10px; font-size: 12px; background: var(--chip); }
   .sortbar button.on { background: var(--ink); color: var(--bg); }
-  .sortbar[hidden] { display: none; }
+  .sortbar[hidden], .sortbar [hidden] { display: none; }
+  .sortbar input[type=text] { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 4px 8px; font-size: 12px; width: 230px; }
+  .pv .vc { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+  .pv .vc button { padding: 1px 7px; font-size: 11px; background: var(--chip); flex: none; }
+  .pv .vc button.on-like { background: var(--ok); color: #fff; }
   .sortbar label { display: inline-flex; gap: 4px; align-items: center; }
   .grid.vgrid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 16px; }
   @media (max-width: 640px) { .grid.vgrid { grid-template-columns: 1fr 1fr; gap: 14px 10px; } .vgrid .vt { font-size: 12px; } } /* 휴대폰: 두 줄로 많이 보며 고르기 */
@@ -170,6 +174,7 @@
     <button data-period="24" title="최근 24시간에 올라온 영상 중 조회수 순(약 100단위)">24시간</button>
     <button data-period="168" title="최근 7일에 올라온 영상 중 조회수 순(약 100단위)">7일</button>
     <select id="popCat" title="분야"></select>
+    <input type="text" id="myTopics" hidden placeholder="내 분야: 축구, 역사, 미스테리 (쉼표로)" title="키워드마다 최근 인기 영상을 찾아 섞습니다(키워드당 약 100단위)">
     <label><input type="checkbox" id="noShorts"> 쇼츠 빼기</label>
     <label title="이 앱에서 눌러 본 영상"><input type="checkbox" id="hideSeen"> 본 영상 빼기</label>
     <span style="margin-left:10px">정렬</span>
@@ -219,10 +224,10 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261211093611"></script>
-<script src="app/discover.js?v=20261211093611"></script>
-<script src="app/youtube-api.js?v=20261211093611"></script>
-<script src="app/demo-client.js?v=20261211093611"></script>
+<script src="app/analyze.js?v=20261211102516"></script>
+<script src="app/discover.js?v=20261211102516"></script>
+<script src="app/youtube-api.js?v=20261211102516"></script>
+<script src="app/demo-client.js?v=20261211102516"></script>
 <script>
 (() => {
   'use strict';
@@ -235,7 +240,7 @@
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (_) { return d; } };
   const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
   const state = Object.assign({ seeds: D.DEFAULT_SEEDS.map(name => ({ name })), liked: {}, blocked: {}, subscribed: {}, shown: {},
-    runCount: 0, genreIndex: 0, ratio: 7, sort: 'rec', minSubs: 50000, pop: { period: 'chart', cat: '', noShorts: false, hideSeen: true, sort: 'chart' }, seen: {}, cards: [], notes: [] }, load(K.state, {}));
+    runCount: 0, genreIndex: 0, ratio: 7, sort: 'rec', minSubs: 50000, pop: { period: 'chart', cat: '', noShorts: false, hideSeen: true, sort: 'chart', topics: '' }, seen: {}, cards: [], notes: [] }, load(K.state, {}));
   if (state.pop.hideSeen == null) state.pop.hideSeen = true; // 예전 저장본에 없던 설정
   if (!state.seen) state.seen = {};
   const saveState = () => { if (!demo) save(K.state, state); }; // 예시 화면에서는 저장하지 않음
@@ -257,6 +262,7 @@
   const usage = { get: () => load(K.usage, null), set: v => save(K.usage, v) };
 
   function setStatus(text, err) { const s = $('status'); s.textContent = text || ''; s.className = err ? 'err' : ''; }
+  function quotaLeft() { if (demo) return Api.DAILY_QUOTA; const u = usage.get(); return Api.DAILY_QUOTA - (u && u.date === Api.pacificDate(Date.now()) ? u.used : 0); }
   function showQuota() {
     const u = usage.get(), today = Api.pacificDate(Date.now());
     const used = u && u.date === today ? u.used : 0;
@@ -437,11 +443,32 @@
     const d = D.duration(v.duration); if (d) th.append(el('span', 'dur', d));
     link.append(th, el('div', 'vt', v.title)); link.title = v.title;
     const ch = el('div', 'vc'); ch.append(ext(el('a', null, v.channelTitle || '채널'), 'https://www.youtube.com/channel/' + v.channelId));
+    const liked = !!state.liked[v.channelId];
+    const lb = el('button', liked ? 'on-like' : '', liked ? '✓ 채널 관심' : '👍 채널');
+    lb.title = '이 채널을 관심 목록에 담습니다(다음 채널 찾기의 씨앗)';
+    lb.onclick = () => likeChannelFromVideo(v, lb);
+    ch.append(lb);
     const rate = D.viewsPerHour(v, Date.now());
     const meta = ['조회수 ' + (v.views == null ? '비공개' : D.koCount(v.views) + '회'), D.timeAgo(v.publishedAt),
       '시간당 ' + D.koCount(Math.round(rate)) + '회'];
     a.append(link, ch, el('div', 'vm', meta.join(' · ')));
     return a;
+  }
+  // 인기 영상의 채널을 관심에 담기: 채널 정보(1단위)를 받아 채널 카드 모양으로 저장한다.
+  async function likeChannelFromVideo(v, btn) {
+    const id = v.channelId;
+    if (state.liked[id]) { delete state.liked[id]; saveState(); btn.className = ''; btn.textContent = '👍 채널'; return; }
+    btn.disabled = true;
+    try {
+      const info = (await makeClient().channelsByIds([id]))[0] ||
+        { id, title: v.channelTitle || '채널', handle: '', thumb: '', subs: null, hiddenSubs: true, videoCount: 0 };
+      const c = { id, pool: 'same', reasons: ['인기 영상에서 담음'], channel: info, videos: [v] };
+      state.liked[id] = { title: info.title, card: c, at: Date.now() };
+      delete state.blocked[id];
+      saveState(); showQuota();
+      btn.className = 'on-like'; btn.textContent = '✓ 채널 관심';
+    } catch (err) { setStatus(err.message || String(err), true); }
+    btn.disabled = false;
   }
   // 본 영상: 눌러 본 영상 ID와 시각(최근 5000개까지). 지금 화면에선 흐리게, 다음에 그릴 때 「본 영상 빼기」면 뺀다.
   function markSeen(id, node) {
@@ -455,7 +482,14 @@
     seen: state.seen, hideSeen: state.pop.hideSeen });
   // 전체 분야 모아 보기: 실시간 차트는 분야마다 받아 순위대로 섞는다(분야당 쪽 수 = pages, 분야 14개 × 1단위).
   // 24시간·7일 검색은 분야마다 100단위라 비싸서 「전체」 검색 하나로 받는다.
+  // 내 분야: 키워드마다 검색해 섞는다(실시간을 고르면 24시간으로). 키워드당 쪽마다 약 101단위.
   async function fetchPop(client, period, cat, pages) {
+    if (cat === 'mine') {
+      const topics = D.parseTopics(state.pop.topics);
+      const rs = [];
+      for (const q of topics) rs.push(await client.popularList(period === 'chart' ? '24' : period, '', pages, q));
+      return { list: D.mergeRoundRobin(rs.map(r => r.list)), more: rs.some(r => r.more) };
+    }
     if (cat !== 'all') return client.popularList(period, cat, pages);
     if (period !== 'chart') return client.popularList(period, '', pages);
     const cats = D.POPULAR_CATEGORIES.map(c => c.id).filter(id => id !== 'all');
@@ -463,11 +497,16 @@
     for (const c of cats) rs.push(await client.popularList('chart', c, pages)); // 차례로(저장된 쪽은 다시 받지 않음)
     return { list: D.mergeRoundRobin(rs.map(r => r.list)), more: rs.some(r => r.more) };
   }
+  const popKey = () => { const p = state.pop; return p.period + ':' + p.cat + (p.cat === 'mine' ? ':' + D.parseTopics(p.topics).join('|') : ''); };
   async function renderPopular() {
     const grid = $('grid'); grid.className = 'grid vgrid';
     $('notes').textContent = '';
     if (!demo && !localStorage.getItem(K.key)) { grid.replaceChildren(el('div', 'empty', '「설정」에서 API 키를 넣거나 「예시로 보기」를 눌러 보세요.')); return; }
-    const p = state.pop, k = p.period + ':' + p.cat;
+    const p = state.pop, k = popKey();
+    if (p.cat === 'mine' && !D.parseTopics(p.topics).length) {
+      grid.replaceChildren(el('div', 'empty', '위 칸에 보고 싶은 분야 키워드를 쉼표로 넣어 보세요. 예: 축구, 역사, 미스테리, 강아지'));
+      setStatus(''); return;
+    }
     let got = popCache.get(k);
     if (!got || got.loading) {
       if (!got) grid.replaceChildren(); // 「더 보기」 중에는 지금 목록을 그대로 두어 화면 위치를 지킨다
@@ -483,15 +522,16 @@
         }
         got = { list: r.list, more: r.more, pages }; popCache.set(k, got); showQuota();
       } catch (err) { setStatus(err.message || String(err), true); popCache.delete(k); return; }
-      if (tab !== 'popular' || k !== state.pop.period + ':' + state.pop.cat) return; // 그사이 바뀜
+      if (tab !== 'popular' || popKey() !== k) return; // 그사이 바뀜
     }
     const shown = popShown(got.list);
-    setStatus(shown.length ? '인기 영상 ' + shown.length + '개' + (p.period === 'chart' ? ' · YouTube 한국 인기 차트' + (p.cat === 'all' ? '(분야 14개 모아 보기)' : '') : ' · 최근 ' + (p.period === '24' ? '24시간' : '7일') + ' 조회수 순') +
+    const n = D.parseTopics(p.topics).length;
+    setStatus(shown.length ? '인기 영상 ' + shown.length + '개' + (p.cat === 'mine' ? ' · 내 분야 ' + n + '개, 최근 ' + (p.period === '168' ? '7일' : '24시간') + ' 조회수 순' : p.period === 'chart' ? ' · YouTube 한국 인기 차트' + (p.cat === 'all' ? '(분야 14개 모아 보기)' : '') : ' · 최근 ' + (p.period === '24' ? '24시간' : '7일') + ' 조회수 순') +
       (got.more ? '' : ' · 여기까지가 전부입니다') :
       '이 분야는 영상이 없습니다(한국 인기 차트가 없는 분야일 수 있습니다). 다른 분야나 기간을 골라 보세요.');
     grid.replaceChildren(...shown.map((v, i) => popCard(v, i + 1)));
     if (got.more) {
-      const mb = moreButton(p.period !== 'chart' ? '더 보기 (+50개, 약 100~300단위)' : p.cat === 'all' ? '더 보기 (분야마다 +50개, 약 14단위)' : '더 보기 (+50개, 1~4단위)',
+      const mb = moreButton(p.cat === 'mine' ? '더 보기 (키워드마다 +50개, 약 ' + n * 100 + '단위)' : p.period !== 'chart' ? '더 보기 (+50개, 약 100~300단위)' : p.cat === 'all' ? '더 보기 (분야마다 +50개, 약 14단위)' : '더 보기 (+50개, 1~4단위)',
         () => { popCache.set(k, { loading: true, pages: got.pages + 1, target: shown.length + 50 }); renderPopular(); });
       grid.append(mb);
       autoMore(mb);
@@ -504,6 +544,9 @@
     if (!('IntersectionObserver' in window)) return;
     moreObserver = new IntersectionObserver(es => {
       if (!es.some(e => e.isIntersecting) || tab !== 'popular') return;
+      // 검색 방식(24시간·7일·내 분야)은 남은 할당량이 1,000 밑이면 저절로 누르지 않는다(버튼은 그대로)
+      const costly = state.pop.period !== 'chart' || state.pop.cat === 'mine';
+      if (costly && quotaLeft() < 1000) { moreObserver.disconnect(); return; }
       const b = wrap.querySelector('button'); if (b && !b.disabled) { moreObserver.disconnect(); b.click(); }
     }, { rootMargin: '600px 0px' });
     moreObserver.observe(wrap);
@@ -512,7 +555,8 @@
     const p = state.pop;
     document.querySelectorAll('#popBar [data-period]').forEach(b => b.classList.toggle('on', b.dataset.period === p.period));
     document.querySelectorAll('#popBar [data-psort]').forEach(b => b.classList.toggle('on', b.dataset.psort === p.sort));
-    $('popCat').value = p.cat; $('noShorts').checked = p.noShorts; $('hideSeen').checked = p.hideSeen;
+    $('popCat').value = p.cat; $('noShorts').checked = p.noShorts;
+    $('myTopics').hidden = p.cat !== 'mine'; if (document.activeElement !== $('myTopics')) $('myTopics').value = p.topics || ''; $('hideSeen').checked = p.hideSeen;
   }
   $('popCat').append(...D.POPULAR_CATEGORIES.map(c => { const o = el('option', null, c.name); o.value = c.id; return o; }));
   const popSet = patch => { Object.assign(state.pop, patch); saveState(); renderPopBar(); render(); };
@@ -520,6 +564,7 @@
   document.querySelectorAll('#popBar [data-psort]').forEach(b => b.onclick = () => popSet({ sort: b.dataset.psort }));
   $('popCat').onchange = () => popSet({ cat: $('popCat').value });
   $('noShorts').onchange = () => popSet({ noShorts: $('noShorts').checked });
+  $('myTopics').onchange = () => popSet({ topics: D.parseTopics($('myTopics').value).join(', ') });
   $('hideSeen').onchange = () => popSet({ hideSeen: $('hideSeen').checked });
 
   function render() {

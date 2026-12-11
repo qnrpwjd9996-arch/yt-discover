@@ -48,8 +48,9 @@
       videos: async ids => ids.map(x => vids.get(x)).filter(Boolean),
       popular: async cat => popVids.filter((v, i) => !cat || i % 3 === +cat % 3).slice(0, 50),
       recentPopular: async (hours, cat) => popVids.filter(v => now - v.publishedAt <= hours * 3600e3).filter((v, i) => !cat || i % 3 === +cat % 3),
-      popularList: async (mode, cat, pages) => {
-        const all = (mode === 'chart' ? popVids : popVids.filter(v => now - v.publishedAt <= +mode * 3600e3)).filter((v, i) => !cat || i % 3 === +cat % 3);
+      popularList: async (mode, cat, pages, q) => {
+        const all = (mode === 'chart' ? popVids : popVids.filter(v => now - v.publishedAt <= +mode * 3600e3)).filter((v, i) => !cat || i % 3 === +cat % 3)
+          .filter((v, i) => !q || (i + q.length) % 2 === 0);
         const per = mode === 'chart' ? 50 : 20;
         return { list: all.slice(0, per * pages), more: all.length > per * pages };
       },

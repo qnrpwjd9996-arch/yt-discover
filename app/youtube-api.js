@@ -190,12 +190,13 @@
     // 인기 영상을 쪽(page) 단위로 받는다. 쪽마다 30분 저장, 다음 쪽 표(nextPageToken)도 함께 저장.
     //  chart: YouTube 한국 인기 차트(쪽당 1단위, 최대 4쪽 200개). 분야가 차트를 지원하지 않으면 빈 목록.
     //  hours: 최근 N시간 안에 올라온 영상 중 조회수 순(검색 쪽당 100단위 + 영상 정보 1단위). 조회수는 새로 받는다.
-    async function popularPage(mode, categoryId, page) {
-      const k = 'pop:' + mode + ':' + (categoryId || '') + ':' + page;
+    //  q: 검색어(내 분야). 검색 방식에서만 쓴다.
+    async function popularPage(mode, categoryId, page, q) {
+      const k = 'pop:' + mode + ':' + (categoryId || '') + ':' + (q || '') + ':' + page;
       const hit = await cache.get(k);
       if (hit && now() - hit.t < TTL.popular) return hit.v;
       let token = '';
-      if (page > 0) { const prev = await popularPage(mode, categoryId, page - 1); if (!prev.next) return { list: [], next: '' }; token = prev.next; }
+      if (page > 0) { const prev = await popularPage(mode, categoryId, page - 1, q); if (!prev.next) return { list: [], next: '' }; token = prev.next; }
       let v;
       if (mode === 'chart') {
         const params = { part: 'snippet,statistics,contentDetails', chart: 'mostPopular', regionCode: 'KR', hl: 'ko', maxResults: 50 };
@@ -212,6 +213,7 @@
         const params = { part: 'snippet', type: 'video', order: 'viewCount', regionCode: 'KR', relevanceLanguage: 'ko', maxResults: 50,
           publishedAfter: new Date(now() - (+mode) * 3600e3).toISOString() };
         if (categoryId) params.videoCategoryId = categoryId;
+        if (q) params.q = q;
         if (token) params.pageToken = token;
         const body = await call('search', params, 100);
         const ids = (body.items || []).map(it => it.id && it.id.videoId).filter(Boolean);
@@ -227,10 +229,10 @@
       return v;
     }
     /** pages쪽까지 이어 붙인 목록과 더 있는지. mode: 'chart' 또는 시간 수(문자열·숫자). */
-    async function popularList(mode, categoryId, pages) {
+    async function popularList(mode, categoryId, pages, q) {
       const out = []; let more = true;
       for (let i = 0; i < pages; i++) {
-        const r = await popularPage(String(mode), categoryId, i);
+        const r = await popularPage(String(mode), categoryId, i, q);
         out.push(...r.list);
         if (!r.next) { more = false; break; }
       }
