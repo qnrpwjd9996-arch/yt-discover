@@ -219,10 +219,10 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261211093503"></script>
-<script src="app/discover.js?v=20261211093503"></script>
-<script src="app/youtube-api.js?v=20261211093503"></script>
-<script src="app/demo-client.js?v=20261211093503"></script>
+<script src="app/analyze.js?v=20261211093611"></script>
+<script src="app/discover.js?v=20261211093611"></script>
+<script src="app/youtube-api.js?v=20261211093611"></script>
+<script src="app/demo-client.js?v=20261211093611"></script>
 <script>
 (() => {
   'use strict';
@@ -486,7 +486,7 @@
       if (tab !== 'popular' || k !== state.pop.period + ':' + state.pop.cat) return; // 그사이 바뀜
     }
     const shown = popShown(got.list);
-    setStatus(shown.length ? '인기 영상 ' + shown.length + '개' + (p.period === 'chart' ? ' · YouTube 한국 인기 차트' : ' · 최근 ' + (p.period === '24' ? '24시간' : '7일') + ' 조회수 순') +
+    setStatus(shown.length ? '인기 영상 ' + shown.length + '개' + (p.period === 'chart' ? ' · YouTube 한국 인기 차트' + (p.cat === 'all' ? '(분야 14개 모아 보기)' : '') : ' · 최근 ' + (p.period === '24' ? '24시간' : '7일') + ' 조회수 순') +
       (got.more ? '' : ' · 여기까지가 전부입니다') :
       '이 분야는 영상이 없습니다(한국 인기 차트가 없는 분야일 수 있습니다). 다른 분야나 기간을 골라 보세요.');
     grid.replaceChildren(...shown.map((v, i) => popCard(v, i + 1)));
