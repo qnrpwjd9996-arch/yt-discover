@@ -62,14 +62,14 @@
    * 반환: { w: Map 특징→점수, signals, ready }
    */
   function build(state) {
-    const w = new Map();
+    const w = new Map(), df = new Map(); // df: 그 특징이 나온 신호 수
     let signals = 0;
-    const add = (feats, d) => { signals++; for (const f of feats) w.set(f, (w.get(f) || 0) + d); };
+    const add = (feats, d) => { signals++; for (const f of feats) { w.set(f, (w.get(f) || 0) + d); df.set(f, (df.get(f) || 0) + 1); } };
     for (const [list, d] of [['liked', W.liked], ['subscribed', W.subscribed], ['blocked', W.blocked]]) {
       for (const m of Object.values(state[list] || {})) if (m && m.card) add(cardFeatures(m.card), d);
     }
     for (const s of state.seenF || []) if (s && s.f) add(s.f, W.seen);
-    return { w, signals, ready: signals >= READY };
+    return { w, df, signals, ready: signals >= READY };
   }
 
   /** 점수: 특징 점수 합을 특징 수의 제곱근으로 나눔(특징이 많은 후보만 유리하지 않게) */
@@ -111,8 +111,11 @@
   /** 카드에 보여 줄 취향 이유: 점수 높은 특징 최대 2개(채널 자체·낮은 점수는 뺌) */
   function reasons(model, feats) {
     if (!model.ready) return [];
-    return feats.filter(f => !f.startsWith('ch:')).map(f => [f, model.w.get(f) || 0]).filter(x => x[1] >= 1)
-      .sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => label(x[0]));
+    // 제목 단어는 2번 이상 좋아했고, 거의 모든 신호에 나오는 흔한 단어(60% 넘게)가 아닐 때만. 분야·길이·규모를 먼저.
+    const ok = f => !f.startsWith('kw:') || ((model.w.get(f) || 0) >= 2 && (model.df.get(f) || 0) <= model.signals * 0.6);
+    const pri = f => f.startsWith('kw:') ? 0 : 1;
+    return feats.filter(f => !f.startsWith('ch:') && ok(f)).map(f => [f, model.w.get(f) || 0]).filter(x => x[1] >= 1)
+      .sort((a, b) => pri(b[0]) - pri(a[0]) || b[1] - a[1]).slice(0, 2).map(x => label(x[0]));
   }
   function label(f) {
     const [k, v] = [f.slice(0, f.indexOf(':')), f.slice(f.indexOf(':') + 1)];
