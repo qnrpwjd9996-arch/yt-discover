@@ -55,7 +55,9 @@
   .sortbar button.on { background: var(--ink); color: var(--bg); }
   .sortbar[hidden], .sortbar [hidden] { display: none; }
   .sortbar input[type=text] { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 4px 8px; font-size: 12px; width: 230px; }
-  .pv .vc { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+  .pv .vc { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .pv .vc > a { flex: 1 1 90px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 700px) { .pv .vc > a { flex-basis: 100%; } } /* 폰: 이름 아래 한 줄에 두 버튼 */
   .pv .vc button { padding: 1px 7px; font-size: 11px; background: var(--chip); flex: none; }
   .pv .vc button.on-like { background: var(--ok); color: #fff; }
   .sortbar label { display: inline-flex; gap: 4px; align-items: center; }
@@ -259,18 +261,27 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261214084035"></script>
-<script src="app/discover.js?v=20261214084035"></script>
-<script src="app/youtube-api.js?v=20261214084035"></script>
-<script src="app/demo-client.js?v=20261214084035"></script>
-<script src="app/taste.js?v=20261214084035"></script>
-<script src="app/sync.js?v=20261214084035"></script>
+<script src="app/analyze.js?v=b5db33b9c07f"></script>
+<script src="app/discover.js?v=b5db33b9c07f"></script>
+<script src="app/youtube-api.js?v=b5db33b9c07f"></script>
+<script src="app/demo-client.js?v=b5db33b9c07f"></script>
+<script src="app/taste.js?v=b5db33b9c07f"></script>
+<script src="app/sync.js?v=b5db33b9c07f"></script>
 <script>
 (() => {
   'use strict';
   const D = window.YTDiscover, Api = window.YTApi, Ins = window.YTInsight, T = window.YTTaste, S = window.YTSync;
   const $ = id => document.getElementById(id);
   const K = { state: 'yt-discover-state', key: 'yt-discover-key', usage: 'yt-discover-usage', sync: 'yt-discover-sync' };
+  // 시험용 주소(…/test/): 저장 칸이 사이트 전체에 하나라, 쓰던 목록을 건드리지 않게 따로 저장하고 기기 간 맞추기를 끈다.
+  // 처음 열면 쓰던 목록을 복사해 온다. API 키는 같이 쓴다.
+  const TEST = /\/test\/(index\.html)?$/.test(location.pathname);
+  if (TEST) {
+    const live = localStorage.getItem(K.state); K.state += '-test'; K.sync += '-test';
+    if (live && !localStorage.getItem(K.state)) localStorage.setItem(K.state, live);
+    document.title = '[시험용] ' + document.title;
+    document.querySelector('h1').append(Object.assign(document.createElement('small'), { textContent: ' 시험용' }));
+  }
   let tab = 'new', busy = false, demo = false;
 
   // ---- 저장 ----
@@ -283,6 +294,7 @@
   if (state.pop.hideSeen == null) state.pop.hideSeen = true; // 예전 저장본에 없던 설정
   if (!state.seen) state.seen = {};
   if (!state.seenF) state.seenF = [];
+  if (!state.shownAt) state.shownAt = {};
   if (state.tasteOn == null) state.tasteOn = true;
   // 취향 모델: 관심·구독함·제외 카드와 본 영상 특징에서 그때그때 계산(저장하지 않음)
   const taste = () => T.build(state);
@@ -303,11 +315,11 @@
   };
 
   // ---- 기기 간 맞추기(비밀 Gist) ----
-  const syncConf = () => load(K.sync, null); // { token, gistId, at }
+  const syncConf = () => TEST ? null : load(K.sync, null); // { token, gistId, at }
   let syncTimer = 0, syncing = false, syncAgain = false, syncMsg = '', syncErr = false;
   function showSync() {
     const c = syncConf(), t = $('syncInfo');
-    t.textContent = !c ? '연결 안 됨 (이 기기에만 저장)' : syncMsg || (c.at ? '마지막으로 맞춘 때: ' + new Date(c.at).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) : '연결됨');
+    t.textContent = TEST ? '시험용 주소에서는 맞추지 않습니다.' : !c ? '연결 안 됨 (이 기기에만 저장)' : syncMsg || (c.at ? '마지막으로 맞춘 때: ' + new Date(c.at).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) : '연결됨');
     t.style.color = syncErr ? 'var(--accent)' : '';
     $('syncOff').hidden = $('syncNow').hidden = !c;
   }
@@ -445,6 +457,7 @@
         onProgress: t => { setStatus(t + '…'); showQuota(); },
       });
       state.seeds = r.seeds; Object.assign(state, r.stateUpdate);
+      for (const c of r.cards) state.shownAt[c.id] = Date.now(); // 다른 기기에서 며칠 동안 다시 나오지 않게
       const before = append ? (state.cards || []) : [];
       const have = new Set(before.map(c => c.id));
       state.cards = before.concat(r.cards.filter(c => !have.has(c.id))); state.notes = r.notes;
@@ -567,7 +580,10 @@
     const lb = el('button', liked ? 'on-like' : '', liked ? '✓ 채널 관심' : '👍 채널');
     lb.title = '이 채널을 관심 목록에 담습니다(다음 채널 찾기의 씨앗)';
     lb.onclick = () => likeChannelFromVideo(v, lb);
-    ch.append(lb);
+    const bb = el('button', null, '👎 채널');
+    bb.title = '이 채널의 영상을 인기 영상과 새 후보에서 뺍니다';
+    bb.onclick = () => blockChannelFromVideo(v);
+    ch.append(lb, bb); a.dataset.ch = v.channelId;
     const rate = D.viewsPerHour(v, Date.now());
     const meta = ['조회수 ' + (v.views == null ? '비공개' : D.koCount(v.views) + '회'), D.timeAgo(v.publishedAt),
       '시간당 ' + D.koCount(Math.round(rate)) + '회'];
@@ -590,6 +606,26 @@
       btn.className = 'on-like'; btn.textContent = '✓ 채널 관심';
     } catch (err) { setStatus(err.message || String(err), true); }
     btn.disabled = false;
+  }
+  // 인기 영상의 채널 빼기: 그 채널 영상을 바로 숨긴다(목록을 다시 그리지 않아 보던 위치 유지).
+  async function blockChannelFromVideo(v) {
+    const id = v.channelId, title = v.channelTitle || '채널';
+    const prev = { liked: state.liked[id], blocked: state.blocked[id], subscribed: state.subscribed[id] };
+    const meta = { title, at: Date.now(), card: { id, pool: 'same', reasons: ['인기 영상에서 뺌'],
+      channel: { id, title, handle: '', thumb: '', subs: null, hiddenSubs: true, videoCount: 0 }, videos: [v] } };
+    state.blocked[id] = meta; delete state.liked[id]; delete state.subscribed[id];
+    saveState();
+    const nodes = [...document.querySelectorAll('#grid .pv')].filter(n => n.dataset.ch === id && !n.hidden);
+    nodes.forEach(n => { n.hidden = true; });
+    showUndo(title + ' → 제외', () => {
+      for (const k of Object.keys(prev)) { if (prev[k]) state[k][id] = prev[k]; else delete state[k][id]; }
+      saveState(); nodes.forEach(n => { n.hidden = false; });
+      if (nodes.length && !nodes[0].isConnected) render();
+    });
+    try { // 「제외」 탭에 보일 채널 정보(1단위). 못 받아도 제외는 그대로다.
+      const info = (await makeClient().channelsByIds([id]))[0];
+      if (info && state.blocked[id] === meta) { meta.card.channel = info; meta.title = info.title; saveState(); showQuota(); if (tab === 'blocked') render(); }
+    } catch (_) { /* 제외는 이미 저장됨 */ }
   }
   // 본 영상: 눌러 본 영상 ID와 시각(최근 5000개까지). 지금 화면에선 흐리게, 다음에 그릴 때 「본 영상 빼기」면 뺀다.
   function markSeen(id, node, v) {
@@ -747,6 +783,7 @@
     e.preventDefault();
     const token = $('syncToken').value.trim(), c = syncConf();
     if (demo) { syncMsg = '예시 화면에서는 맞추지 않습니다. 새로고침한 뒤 연결해 주세요.'; $('syncInfo').textContent = syncMsg; return; }
+    if (TEST) { showSync(); return; }
     if (!token) { $('syncInfo').textContent = '토큰을 붙여 넣어 주세요.'; return; }
     save(K.sync, { token, gistId: c && c.token === token ? c.gistId : '' });
     saveState(); askPersist(); syncRun();

@@ -1,4 +1,4 @@
-// 기기 간 맞추기: 관심·제외·구독함·씨앗·본 영상을 사용자 GitHub 계정의 비밀 Gist 파일 하나로 맞춘다.
+// 기기 간 맞추기: 관심·제외·구독함·씨앗·본 영상·후보로 나온 채널을 사용자 GitHub 계정의 비밀 Gist 파일 하나로 맞춘다.
 // API 키와 토큰은 절대 올리지 않는다(payload가 정해진 항목만 골라 담는다).
 // 합치기 규칙: 채널마다 「마지막으로 바꾼 시각」이 늦은 쪽을 따른다. 취소도 시각으로 남아 다른 기기에서 되살아나지 않는다.
 (function (root) {
@@ -7,7 +7,7 @@
   const FILE = 'yt-discover-sync.json';
   const VERSION = 1;
   const LISTS = ['liked', 'subscribed', 'blocked'];
-  const MAX_SEEN = 5000, MAX_SEENF = 300;
+  const MAX_SEEN = 5000, MAX_SEENF = 300, MAX_SHOWN = 1500;
 
   const seedKey = s => String(s.name || s.title || '').toLowerCase().replace(/\s+/g, '');
   const pick = (o, keys) => { const r = {}; for (const k of keys) if (o && o[k] !== undefined) r[k] = o[k]; return r; };
@@ -31,7 +31,7 @@
   /** 상태에서 맞출 것만 뽑기 */
   function payload(state) {
     const p = { v: VERSION, marksAt: Object.assign({}, state.marksAt), seedsAt: Object.assign({}, state.seedsAt),
-      seeds: (state.seeds || []).map(s => pick(s, ['name', 'id', 'title'])), seen: Object.assign({}, state.seen),
+      seeds: (state.seeds || []).map(s => pick(s, ['name', 'id', 'title'])), seen: Object.assign({}, state.seen), shownAt: Object.assign({}, state.shownAt),
       seenF: (state.seenF || []).map(x => ({ id: x.id, f: x.f })) };
     for (const l of LISTS) {
       p[l] = {};
@@ -82,9 +82,13 @@
       else if (x && ta >= tb) out.seeds.push(x);
       else if (y && tb >= ta) out.seeds.push(y);
     }
-    for (const p of [a, b]) for (const [id, t] of Object.entries(p.seen || {})) out.seen[id] = Math.max(out.seen[id] || 0, t);
-    const keep = Object.entries(out.seen).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, MAX_SEEN);
-    out.seen = Object.fromEntries(keep);
+    // 시각 목록(본 영상, 후보로 나온 채널): 늦은 시각을 남기고 최근 것만 보관
+    const latest = (k, max) => {
+      const m = {};
+      for (const p of [a, b]) for (const [id, t] of Object.entries(p[k] || {})) m[id] = Math.max(m[id] || 0, t);
+      return Object.fromEntries(Object.entries(m).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, max));
+    };
+    out.seen = latest('seen', MAX_SEEN); out.shownAt = latest('shownAt', MAX_SHOWN);
     const f = new Map();
     for (const p of [a, b]) for (const x of p.seenF || []) if (x && x.id) f.set(x.id, !f.has(x.id) || stable(x) > stable(f.get(x.id)) ? x : f.get(x.id));
     out.seenF = [...f.values()].sort((x, y) => (out.seen[x.id] || 0) - (out.seen[y.id] || 0) || (x.id < y.id ? -1 : 1)).slice(-MAX_SEENF);
@@ -99,7 +103,7 @@
     const order = new Map((state.seeds || []).map((s, i) => [seedKey(s), i]));
     const old = new Map((state.seeds || []).map(s => [seedKey(s), s]));
     const pos = s => order.has(seedKey(s)) ? order.get(seedKey(s)) : 1e6;
-    for (const k of ['marksAt', 'seedsAt', 'seen', 'seenF'].concat(LISTS)) state[k] = merged[k];
+    for (const k of ['marksAt', 'seedsAt', 'seen', 'seenF', 'shownAt'].concat(LISTS)) state[k] = merged[k];
     state.seeds = merged.seeds.map(s => Object.assign({}, old.get(seedKey(s)), s)).sort((x, y) => pos(x) - pos(y));
   }
 
