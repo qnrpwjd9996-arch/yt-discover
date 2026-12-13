@@ -61,6 +61,11 @@
   .sortbar label { display: inline-flex; gap: 4px; align-items: center; }
   .grid.vgrid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 16px; }
   @media (max-width: 640px) { .grid.vgrid { grid-template-columns: 1fr 1fr; gap: 14px 10px; } .vgrid .vt { font-size: 12px; } } /* 휴대폰: 두 줄로 많이 보며 고르기 */
+  #undo { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20; display: flex; gap: 12px;
+    align-items: center; max-width: calc(100vw - 24px); background: var(--ink); color: var(--bg); border-radius: 10px; padding: 8px 8px 8px 14px; font-size: 13px; }
+  #undo[hidden] { display: none; }
+  #undo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #undo button { flex: none; background: var(--bg); color: var(--ink); }
   .pv.seen { opacity: .45; }
   .why span.taste { color: var(--ok); }
   .tasteToggle small { color: var(--sub); }
@@ -191,6 +196,7 @@
   <div id="notes"></div>
   <div class="grid" id="grid"></div>
 </main>
+<div id="undo" role="status" hidden></div>
 
 <dialog id="settings">
   <h2>YouTube API 키</h2>
@@ -228,11 +234,11 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261211104323"></script>
-<script src="app/discover.js?v=20261211104323"></script>
-<script src="app/youtube-api.js?v=20261211104323"></script>
-<script src="app/demo-client.js?v=20261211104323"></script>
-<script src="app/taste.js?v=20261211104323"></script>
+<script src="app/analyze.js?v=20261214083123"></script>
+<script src="app/discover.js?v=20261214083123"></script>
+<script src="app/youtube-api.js?v=20261214083123"></script>
+<script src="app/demo-client.js?v=20261214083123"></script>
+<script src="app/taste.js?v=20261214083123"></script>
 <script>
 (() => {
   'use strict';
@@ -427,19 +433,40 @@
     const btn = (label, list, onCls) => {
       const b = el('button', state[list][ch.id] ? onCls : '', (state[list][ch.id] ? '✓ ' : '') + label);
       b.onclick = () => {
+        const prev = { liked: state.liked[ch.id], blocked: state.blocked[ch.id], subscribed: state.subscribed[ch.id] };
         if (state[list][ch.id]) delete state[list][ch.id];
         else {
           state[list][ch.id] = meta;
           if (list === 'blocked') { delete state.liked[ch.id]; delete state.subscribed[ch.id]; }
           else delete state.blocked[ch.id];
         }
-        saveState(); render();
+        saveState();
+        if (tab !== 'new') { render(); return; }
+        // 새 후보: 고른 카드만 바로 치운다(목록을 다시 그리지 않아 보던 위치와 순서가 그대로)
+        const next = art.nextSibling;
+        art.remove();
+        if (!document.querySelector('#grid .card')) render();
+        showUndo(ch.title + ' → ' + (list === 'blocked' ? '제외' : '관심·구독함'), () => {
+          for (const k of Object.keys(prev)) { if (prev[k]) state[k][ch.id] = prev[k]; else delete state[k][ch.id]; }
+          saveState();
+          if (tab === 'new' && next && next.isConnected) next.before(art); else render();
+        });
       };
       return b;
     };
     acts.append(btn('👍 관심', 'liked', 'on-like'), btn('👎 제외', 'blocked', 'on-block'), btn('구독함', 'subscribed', 'on-like'));
     art.append(acts);
     return art;
+  }
+
+  // 화면 아래에 잠깐 뜨는 「되돌리기」
+  let undoTimer = 0;
+  function showUndo(text, undo) {
+    const t = $('undo'); clearTimeout(undoTimer);
+    const b = el('button', null, '되돌리기');
+    b.onclick = () => { clearTimeout(undoTimer); t.hidden = true; undo(); };
+    t.replaceChildren(el('span', null, text), b); t.hidden = false;
+    undoTimer = setTimeout(() => { t.hidden = true; }, 6000);
   }
 
   // ---- 인기 영상 ----
@@ -601,10 +628,16 @@
     if (tab === 'popular') { renderPopBar(); renderPopular(); return; }
     const grid = $('grid'); grid.className = 'grid'; grid.replaceChildren();
     let list;
-    if (tab === 'new') list = state.cards || [];
+    // 이미 고른 채널(관심·구독함·제외)은 새 후보에 보이지 않는다
+    if (tab === 'new') list = (state.cards || []).filter(c => c && !state.liked[c.id] && !state.subscribed[c.id] && !state.blocked[c.id]);
     else if (tab === 'liked') list = Object.values(Object.assign({}, state.liked, state.subscribed)).sort((a, b) => b.at - a.at).map(m => m.card);
     else list = Object.values(state.blocked).sort((a, b) => b.at - a.at).map(m => m.card);
     $('notes').textContent = tab === 'new' ? (state.notes || []).join(' ') : '';
+    if (!list.length && tab === 'new' && (state.cards || []).length) {
+      grid.append(el('div', 'empty', '찾은 후보를 다 골랐습니다.'));
+      if (!busy) grid.append(moreButton('더 찾기 (+40개, 약 500~700단위)', () => run(true)));
+      return;
+    }
     if (!list.length) {
       grid.append(el('div', 'empty', tab === 'new' ? '「찾기」를 누르면 좋아하는 채널(씨앗)과 연결된 새 채널을 찾아옵니다.' :
         tab === 'liked' ? '👍 관심이나 구독함을 누른 채널이 여기에 모입니다. 다음 찾기부터 씨앗으로도 쓰입니다.' : '👎 제외한 채널은 다시 나오지 않습니다.'));
