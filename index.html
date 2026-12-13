@@ -115,8 +115,9 @@
   dialog ol li { margin: 5px 0; }
   dialog code { background: var(--chip); padding: 1px 5px; border-radius: 4px; }
   dialog input[type=password], dialog input[type=text] { width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 8px 10px; margin: 6px 0 10px; }
-  #keyUser { position: absolute; width: 1px !important; height: 1px; padding: 0 !important; border: 0 !important; margin: 0 !important; opacity: 0; pointer-events: none; }
+  dialog input.formUser { position: absolute; width: 1px !important; height: 1px; padding: 0 !important; border: 0 !important; margin: 0 !important; opacity: 0; pointer-events: none; }
   dialog .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
+  dialog a { color: var(--ink); text-decoration: underline; }
   dialog .hint { color: var(--sub); font-size: 12px; }
   dialog hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
   dialog textarea { width: 100%; height: 70px; border: 1px solid var(--line); background: var(--bg2); color: var(--ink);
@@ -213,7 +214,7 @@
     <li>키를 복사해 아래에 붙여 넣기 (기기마다 한 번씩)</li>
   </ol>
   <form id="keyForm" method="post" action="#">
-  <input type="text" id="keyUser" name="username" value="YouTube API 키" autocomplete="username" readonly tabindex="-1" aria-hidden="true">
+  <input type="text" class="formUser" name="username" value="YouTube API 키" autocomplete="username" readonly tabindex="-1" aria-hidden="true">
   <input type="password" id="keyInput" name="password" placeholder="AIza…" autocomplete="current-password" spellcheck="false">
   <div class="hint">키는 이 기기의 이 브라우저에만 저장됩니다. 「암호를 저장하겠습니까?」가 뜨면 저장해 두세요. 키가 지워져도 칸을 눌러 바로 채울 수 있습니다.</div>
   <div class="hint">키가 자꾸 지워지면: 개인정보 보호 탭인지 확인하고, Safari와 홈 화면 앱은 저장소가 따로라 한쪽만 쓰세요.</div>
@@ -222,6 +223,24 @@
     <button type="button" id="demoBtn">예시로 보기 (키 없이)</button>
     <button type="button" id="keyClear">키 지우기</button>
     <button type="submit" class="primary" id="keySave">저장</button>
+  </div>
+  </form>
+  <hr>
+  <h2>기기 간 맞추기</h2>
+  <p class="hint">관심·제외·구독함, 씨앗, 눌러 본 영상을 내 GitHub 계정의 비밀 Gist에 두고 모든 기기에서 같게 맞춥니다. YouTube API 키는 올리지 않습니다.</p>
+  <ol>
+    <li><a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=yt-discover" target="_blank" rel="noopener noreferrer"><b>GitHub 토큰 만들기</b></a>를 열고 로그인 (「gist」만 체크된 채로 열림)</li>
+    <li>만료 기간(Expiration)을 고르고 맨 아래 <b>Generate token</b> → <code>ghp_</code>로 시작하는 글 복사</li>
+    <li>아래에 붙여 넣고 <b>연결</b> (기기마다 같은 토큰으로 한 번씩)</li>
+  </ol>
+  <form id="syncForm" method="post" action="#">
+  <input type="text" class="formUser" name="username" value="GitHub 토큰" autocomplete="username" readonly tabindex="-1" aria-hidden="true">
+  <input type="password" id="syncToken" name="password" placeholder="ghp_…" autocomplete="current-password" spellcheck="false">
+  <div class="hint" id="syncInfo" role="status"></div>
+  <div class="row">
+    <button type="button" id="syncOff">연결 끊기</button>
+    <button type="button" id="syncNow">지금 맞추기</button>
+    <button type="submit" class="primary">연결</button>
   </div>
   </form>
   <hr>
@@ -240,17 +259,18 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261214083428"></script>
-<script src="app/discover.js?v=20261214083428"></script>
-<script src="app/youtube-api.js?v=20261214083428"></script>
-<script src="app/demo-client.js?v=20261214083428"></script>
-<script src="app/taste.js?v=20261214083428"></script>
+<script src="app/analyze.js?v=20261214084035"></script>
+<script src="app/discover.js?v=20261214084035"></script>
+<script src="app/youtube-api.js?v=20261214084035"></script>
+<script src="app/demo-client.js?v=20261214084035"></script>
+<script src="app/taste.js?v=20261214084035"></script>
+<script src="app/sync.js?v=20261214084035"></script>
 <script>
 (() => {
   'use strict';
-  const D = window.YTDiscover, Api = window.YTApi, Ins = window.YTInsight, T = window.YTTaste;
+  const D = window.YTDiscover, Api = window.YTApi, Ins = window.YTInsight, T = window.YTTaste, S = window.YTSync;
   const $ = id => document.getElementById(id);
-  const K = { state: 'yt-discover-state', key: 'yt-discover-key', usage: 'yt-discover-usage' };
+  const K = { state: 'yt-discover-state', key: 'yt-discover-key', usage: 'yt-discover-usage', sync: 'yt-discover-sync' };
   let tab = 'new', busy = false, demo = false;
 
   // ---- 저장 ----
@@ -275,7 +295,52 @@
       l.querySelector('small').textContent = m.ready ? '(신호 ' + m.signals + '개)' : '(신호 ' + m.signals + '/' + T.READY + ', 모이면 반영)';
     });
   }
-  const saveState = () => { if (!demo) save(K.state, state); }; // 예시 화면에서는 저장하지 않음
+  let lastMarks = S.snapshot(state); // 바뀐 채널·씨앗을 찾기 위한 직전 모습
+  const saveState = () => { // 예시 화면에서는 저장하지 않음
+    if (demo) return;
+    lastMarks = S.touch(state, lastMarks, Date.now());
+    save(K.state, state); syncSoon();
+  };
+
+  // ---- 기기 간 맞추기(비밀 Gist) ----
+  const syncConf = () => load(K.sync, null); // { token, gistId, at }
+  let syncTimer = 0, syncing = false, syncAgain = false, syncMsg = '', syncErr = false;
+  function showSync() {
+    const c = syncConf(), t = $('syncInfo');
+    t.textContent = !c ? '연결 안 됨 (이 기기에만 저장)' : syncMsg || (c.at ? '마지막으로 맞춘 때: ' + new Date(c.at).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) : '연결됨');
+    t.style.color = syncErr ? 'var(--accent)' : '';
+    $('syncOff').hidden = $('syncNow').hidden = !c;
+  }
+  function syncSoon(ms) { if (demo || !syncConf()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = 0; syncRun(); }, ms == null ? 2500 : ms); }
+  async function syncRun() {
+    const c = syncConf();
+    if (demo || !c) return;
+    if (syncing) { syncAgain = true; return; }
+    if (busy) { syncSoon(); return; } // 찾는 중에는 씨앗이 바뀌므로 끝난 뒤에
+    clearTimeout(syncTimer); syncTimer = 0; syncing = true; syncMsg = '맞추는 중…'; syncErr = false; showSync();
+    const gist = S.makeGist({ token: c.token, gistId: c.gistId });
+    const still = () => { const n = syncConf(); return !!n && n.token === c.token; };
+    try {
+      const r = await S.syncOnce(gist, () => state, () => !busy && !demo && still(), () => {
+        lastMarks = S.snapshot(state); save(K.state, state);
+        renderSeeds(); render();
+      });
+      if (r === 'later') syncAgain = still();
+      else if (still()) save(K.sync, { token: c.token, gistId: gist.id, at: Date.now() });
+      syncMsg = '';
+    } catch (err) {
+      syncMsg = err.message || String(err); syncErr = true;
+      if (['auth', 'scope', 'format', 'version'].includes(err.reason)) setStatus('기기 간 맞추기: ' + syncMsg, true);
+    } finally {
+      syncing = false; showSync();
+      if (syncAgain) { syncAgain = false; syncSoon(); }
+    }
+  }
+  // 다른 기기에서 바꾼 것을 받도록 화면으로 돌아올 때, 바꾼 것을 잃지 않도록 화면을 떠날 때 맞춘다
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncSoon(0); else if (syncTimer) { clearTimeout(syncTimer); syncTimer = 0; syncRun(); }
+  });
+  window.addEventListener('online', () => syncSoon(0));
 
   // IndexedDB: API 응답 저장·시청 기록 채널 목록
   const idb = (() => {
@@ -677,7 +742,17 @@
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderTabs(); render(); });
 
   // ---- 설정 ----
-  function openSettings() { $('keyInput').value = localStorage.getItem(K.key) || ''; showStorage(); $('settings').showModal(); }
+  function openSettings() { $('keyInput').value = localStorage.getItem(K.key) || ''; showStorage(); $('syncToken').value = (syncConf() || {}).token || ''; showSync(); $('settings').showModal(); }
+  $('syncForm').onsubmit = e => {
+    e.preventDefault();
+    const token = $('syncToken').value.trim(), c = syncConf();
+    if (demo) { syncMsg = '예시 화면에서는 맞추지 않습니다. 새로고침한 뒤 연결해 주세요.'; $('syncInfo').textContent = syncMsg; return; }
+    if (!token) { $('syncInfo').textContent = '토큰을 붙여 넣어 주세요.'; return; }
+    save(K.sync, { token, gistId: c && c.token === token ? c.gistId : '' });
+    saveState(); askPersist(); syncRun();
+  };
+  $('syncNow').onclick = () => syncRun();
+  $('syncOff').onclick = () => { localStorage.removeItem(K.sync); $('syncToken').value = ''; syncMsg = ''; syncErr = false; showSync(); };
   // 저장소가 유지되는지 사용자가 볼 수 있게: 여는 방식·처음 저장한 때·오래 보관 여부
   async function showStorage() {
     const app = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -733,6 +808,7 @@
 
   showRatio(); renderSeeds(); render(); showQuota();
   if (localStorage.getItem(K.key)) askPersist();
+  syncSoon(0);
   if (!localStorage.getItem(K.key)) setStatus('처음이면 「설정」에서 API 키를 넣거나 「예시로 보기」를 눌러 보세요.');
 })();
 </script>
