@@ -57,6 +57,7 @@
   .sortbar input[type=text] { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 4px 8px; font-size: 12px; width: 230px; }
   .pv .vc { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .pv .vc > a { flex: 1 1 90px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 700px) { .pv .vc > a { flex-basis: 100%; } } /* 폰: 이름 아래 한 줄에 두 버튼 */
   .pv .vc button { padding: 1px 7px; font-size: 11px; background: var(--chip); flex: none; }
   .pv .vc button.on-like { background: var(--ok); color: #fff; }
   .sortbar label { display: inline-flex; gap: 4px; align-items: center; }
@@ -260,12 +261,12 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=a1a5b005884b"></script>
-<script src="app/discover.js?v=a1a5b005884b"></script>
-<script src="app/youtube-api.js?v=a1a5b005884b"></script>
-<script src="app/demo-client.js?v=a1a5b005884b"></script>
-<script src="app/taste.js?v=a1a5b005884b"></script>
-<script src="app/sync.js?v=a1a5b005884b"></script>
+<script src="app/analyze.js?v=b5db33b9c07f"></script>
+<script src="app/discover.js?v=b5db33b9c07f"></script>
+<script src="app/youtube-api.js?v=b5db33b9c07f"></script>
+<script src="app/demo-client.js?v=b5db33b9c07f"></script>
+<script src="app/taste.js?v=b5db33b9c07f"></script>
+<script src="app/sync.js?v=b5db33b9c07f"></script>
 <script>
 (() => {
   'use strict';
