@@ -115,6 +115,7 @@
   dialog ol li { margin: 5px 0; }
   dialog code { background: var(--chip); padding: 1px 5px; border-radius: 4px; }
   dialog input[type=password], dialog input[type=text] { width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 8px 10px; margin: 6px 0 10px; }
+  #keyUser { position: absolute; width: 1px !important; height: 1px; padding: 0 !important; border: 0 !important; margin: 0 !important; opacity: 0; pointer-events: none; }
   dialog .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
   dialog .hint { color: var(--sub); font-size: 12px; }
   dialog hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
@@ -211,13 +212,18 @@
       <br>· 애플리케이션 제한 → 웹사이트 → <code id="siteRule"></code> 추가 → 저장</li>
     <li>키를 복사해 아래에 붙여 넣기 (기기마다 한 번씩)</li>
   </ol>
-  <input type="password" id="keyInput" placeholder="AIza…" autocomplete="off" spellcheck="false">
-  <div class="hint">키는 이 기기의 이 브라우저에만 저장됩니다. 인터넷 어디에도 올라가지 않습니다.</div>
+  <form id="keyForm" method="post" action="#">
+  <input type="text" id="keyUser" name="username" value="YouTube API 키" autocomplete="username" readonly tabindex="-1" aria-hidden="true">
+  <input type="password" id="keyInput" name="password" placeholder="AIza…" autocomplete="current-password" spellcheck="false">
+  <div class="hint">키는 이 기기의 이 브라우저에만 저장됩니다. 「암호를 저장하겠습니까?」가 뜨면 저장해 두세요. 키가 지워져도 칸을 눌러 바로 채울 수 있습니다.</div>
+  <div class="hint">키가 자꾸 지워지면: 개인정보 보호 탭인지 확인하고, Safari와 홈 화면 앱은 저장소가 따로라 한쪽만 쓰세요.</div>
+  <div class="hint" id="storageInfo"></div>
   <div class="row">
-    <button id="demoBtn">예시로 보기 (키 없이)</button>
-    <button id="keyClear">키 지우기</button>
-    <button class="primary" id="keySave">저장</button>
+    <button type="button" id="demoBtn">예시로 보기 (키 없이)</button>
+    <button type="button" id="keyClear">키 지우기</button>
+    <button type="submit" class="primary" id="keySave">저장</button>
   </div>
+  </form>
   <hr>
   <h2>백업</h2>
   <p class="hint">씨앗·관심·제외 목록을 다른 기기로 옮깁니다(API 키는 들어가지 않음).
@@ -234,11 +240,11 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=20261214083123"></script>
-<script src="app/discover.js?v=20261214083123"></script>
-<script src="app/youtube-api.js?v=20261214083123"></script>
-<script src="app/demo-client.js?v=20261214083123"></script>
-<script src="app/taste.js?v=20261214083123"></script>
+<script src="app/analyze.js?v=20261214083428"></script>
+<script src="app/discover.js?v=20261214083428"></script>
+<script src="app/youtube-api.js?v=20261214083428"></script>
+<script src="app/demo-client.js?v=20261214083428"></script>
+<script src="app/taste.js?v=20261214083428"></script>
 <script>
 (() => {
   'use strict';
@@ -250,8 +256,10 @@
   // ---- 저장 ----
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (_) { return d; } };
   const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
-  const state = Object.assign({ seeds: D.DEFAULT_SEEDS.map(name => ({ name })), liked: {}, blocked: {}, subscribed: {}, shown: {},
-    runCount: 0, genreIndex: 0, ratio: 7, sort: 'rec', minSubs: 50000, pop: { period: 'chart', cat: '', noShorts: false, hideSeen: true, sort: 'chart', topics: '' }, seen: {}, seenF: [], tasteOn: true, cards: [], notes: [] }, load(K.state, {}));
+  // 저장된 것이 없을 때 검색 순서를 늘 처음부터 시작하면, 저장소가 비워진 기기에서 매번 같은 결과가 나온다 → 시작 위치를 무작위로
+  const startAt = Math.floor(Math.random() * 1000);
+  const state = Object.assign({ since: Date.now(), seeds: D.DEFAULT_SEEDS.map(name => ({ name })), liked: {}, blocked: {}, subscribed: {}, shown: {},
+    runCount: startAt, genreIndex: startAt, ratio: 7, sort: 'rec', minSubs: 50000, pop: { period: 'chart', cat: '', noShorts: false, hideSeen: true, sort: 'chart', topics: '' }, seen: {}, seenF: [], tasteOn: true, cards: [], notes: [] }, load(K.state, {}));
   if (state.pop.hideSeen == null) state.pop.hideSeen = true; // 예전 저장본에 없던 설정
   if (!state.seen) state.seen = {};
   if (!state.seenF) state.seenF = [];
@@ -669,13 +677,27 @@
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderTabs(); render(); });
 
   // ---- 설정 ----
-  function openSettings() { $('keyInput').value = localStorage.getItem(K.key) || ''; $('settings').showModal(); }
+  function openSettings() { $('keyInput').value = localStorage.getItem(K.key) || ''; showStorage(); $('settings').showModal(); }
+  // 저장소가 유지되는지 사용자가 볼 수 있게: 여는 방식·처음 저장한 때·오래 보관 여부
+  async function showStorage() {
+    const app = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    let keep = false;
+    try { keep = !!(navigator.storage && navigator.storage.persisted && await navigator.storage.persisted()); } catch (_) { /* 지원 안 함 */ }
+    const saved = localStorage.getItem(K.state) && state.since;
+    $('storageInfo').textContent = '저장 상태: ' + (app ? '홈 화면 앱' : '브라우저 탭') + ' · ' +
+      (saved ? new Date(state.since).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) + '부터 저장 중' : '저장된 기록 없음') +
+      ' · 오래 보관 ' + (keep ? '허용됨' : '허용 안 됨');
+  }
+  // 브라우저가 공간 정리로 지우지 않게 요청(지원하는 브라우저만). 개인정보 보호 탭은 이래도 닫으면 지워진다.
+  async function askPersist() { try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (_) { /* 지원 안 함 */ } }
   $('settingsBtn').onclick = openSettings;
   $('closeSettings').onclick = () => $('settings').close();
-  $('keySave').onclick = () => {
+  $('keyForm').onsubmit = e => {
+    e.preventDefault();
     const v = $('keyInput').value.trim();
     if (v) localStorage.setItem(K.key, v); else localStorage.removeItem(K.key);
     if (demo) { location.reload(); return; } // 예시 화면에서 바뀐 내용 버리기
+    saveState(); askPersist();
     $('settings').close(); showQuota(); setStatus(v ? '키를 저장했습니다. 「찾기」를 눌러 보세요.' : '');
   };
   $('keyClear').onclick = () => { localStorage.removeItem(K.key); $('keyInput').value = ''; setStatus('키를 지웠습니다.'); };
@@ -710,6 +732,7 @@
   $('siteRule').textContent = /^https?:$/.test(location.protocol) ? location.origin + '/*' : '(웹 주소에서 열면 표시)';
 
   showRatio(); renderSeeds(); render(); showQuota();
+  if (localStorage.getItem(K.key)) askPersist();
   if (!localStorage.getItem(K.key)) setStatus('처음이면 「설정」에서 API 키를 넣거나 「예시로 보기」를 눌러 보세요.');
 })();
 </script>
