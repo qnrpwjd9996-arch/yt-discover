@@ -125,6 +125,24 @@
       });
     }
 
+    async function manualSearch(type, query) {
+      const q = query.trim();
+      if (!q) return [];
+      if (type === 'channel' && q.startsWith('@')) {
+        const channel = await channelByHandle(q);
+        return channel ? [{ channel }] : [];
+      }
+      const ids = await cached('manual:' + type + ':' + q.toLowerCase(), TTL.search, async () => {
+        const body = await call('search', { part: 'snippet', type, q, maxResults: 20, order: 'relevance', relevanceLanguage: 'ko' }, 100);
+        return (body.items || []).map(item => item.id && item.id[type + 'Id']).filter(Boolean);
+      });
+      if (type === 'channel') return (await channelsByIds(ids)).map(channel => ({ channel }));
+      const found = await videos(ids);
+      const channels = await channelsByIds(found.map(v => v.channelId));
+      const byId = new Map(channels.map(ch => [ch.id, ch]));
+      return found.filter(v => byId.has(v.channelId)).map(video => ({ video, channel: byId.get(video.channelId) }));
+    }
+
     function searchChannel(name) {
       return cached('sc:' + name.trim().toLowerCase(), TTL.searchChannel, async () => {
         const body = await call('search', { part: 'snippet', type: 'channel', q: name, maxResults: 1, regionCode: 'KR', relevanceLanguage: 'ko' }, 100);
@@ -174,17 +192,19 @@
       });
     }
 
-    function searchVideos(q, o) {
+    function searchVideoPage(q, o) {
       const p = o || {};
       const day = String(p.publishedAfter || '').slice(0, 10);
       const order = p.order || 'viewCount'; // viewCount·relevance·date
-      return cached('sv:' + q + ':' + (p.videoDuration || '') + ':' + day + (order === 'viewCount' ? '' : ':' + order), TTL.search, async () => {
+      return cached('svp:' + (p.pageToken || '') + ':' + q + ':' + (p.videoDuration || '') + ':' + day + (order === 'viewCount' ? '' : ':' + order), TTL.search, async () => {
         const params = { part: 'snippet', type: 'video', q, order, regionCode: 'KR', relevanceLanguage: 'ko', maxResults: 25 };
         if (p.publishedAfter) params.publishedAfter = p.publishedAfter;
+        if (p.pageToken) params.pageToken = p.pageToken;
         if (p.videoDuration) params.videoDuration = p.videoDuration;
         const body = await call('search', params, 100);
-        return (body.items || []).map(it => ({ videoId: it.id && it.id.videoId, channelId: it.snippet.channelId, channelTitle: it.snippet.channelTitle }))
+        const list = (body.items || []).map(it => ({ videoId: it.id && it.id.videoId, channelId: it.snippet.channelId, channelTitle: it.snippet.channelTitle }))
           .filter(x => x.channelId);
+        return { list, next: body.nextPageToken || null };
       });
     }
 
@@ -244,7 +264,7 @@
 
     function usedToday() { const u = usage.get(); return u && u.date === pacificDate(now()) ? u.used : 0; }
 
-    return { channelsByIds, channelByHandle, searchChannel, uploads, videos, sections, searchVideos, popular, recentPopular, popularList, usedToday };
+    return { searchVideoPage, channelsByIds, channelByHandle, manualSearch, searchChannel, uploads, videos, sections, searchVideos: async (q, o) => (await searchVideoPage(q, o)).list, popular, recentPopular, popularList, usedToday };
   }
 
   function memoryCache() {

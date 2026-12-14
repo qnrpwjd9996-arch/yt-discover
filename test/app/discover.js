@@ -82,6 +82,33 @@
    * 이번 찾기의 검색어. 같은 결은 opts.tasteQueries(👍 채널에서 뽑은 단어)가 2개 이상이면 그것을,
    * 아니면 기본 SAME_TOPICS를 돌아가며 쓴다. 검색어마다 순서를 돌려 같은 검색어도 바퀴마다 다른 순서로 찾는다.
    */
+  function markedChannel(state, id) {
+    return ['liked', 'subscribed', 'blocked', 'known'].some(list => state[list] && state[list][id]);
+  }
+
+  function subscriptionRows(csv) {
+    const fields = [], rows = new Map();
+    let field = '', quoted = false;
+    const endRow = () => {
+      fields.push(field);
+      const [id, , title] = fields.map(x => x.trim());
+      if (/^UC[A-Za-z0-9_-]{22}$/.test(id)) rows.set(id, { id, title: title || id });
+      fields.length = 0; field = '';
+    };
+    csv = csv.replace(/^\uFEFF/, '');
+    for (let i = 0; i < csv.length; i++) {
+      const c = csv[i];
+      if (c === '"') {
+        if (quoted && csv[i + 1] === '"') { field += '"'; i++; } else quoted = !quoted;
+      } else if (!quoted && c === ',') { fields.push(field); field = ''; }
+      else if (!quoted && c === '\n') endRow();
+      else field += c;
+    }
+    if (quoted) throw Error('CSV 따옴표가 닫히지 않았습니다.');
+    endRow();
+    return [...rows.values()];
+  }
+
   function pickTopics(state, opts) {
     const o = opts || {};
     const sameN = o.sameSearches == null ? 2 : o.sameSearches;
@@ -158,7 +185,7 @@
   function arrangePopular(list, o) {
     const p = Object.assign({ sort: 'chart', noShorts: false, blocked: {}, seen: {}, hideSeen: false, now: Date.now() }, o || {});
     const dup = new Set();
-    let out = list.filter(v => v && !dup.has(v.id) && dup.add(v.id) && !p.blocked[v.channelId] && !(p.noShorts && isShort(v)) &&
+    let out = list.filter(v => v && !dup.has(v.id) && dup.add(v.id) && !markedChannel(p, v.channelId) && !(p.noShorts && isShort(v)) &&
       !(p.hideSeen && p.seen[v.id]));
     const key = { views: v => v.views || 0, rate: v => viewsPerHour(v, p.now), new: v => v.publishedAt }[p.sort];
     if (key) out = out.slice().sort((a, b) => key(b) - key(a));
@@ -218,7 +245,11 @@
       if (found) seeds.push(Object.assign({}, s, { id: found.id, title: found.title, thumb: found.thumb }));
       else notes.push('씨앗 「' + s.name + '」 채널을 찾지 못했습니다.');
     }
-    for (const id of Object.keys(state.liked || {}).concat(Object.keys(state.subscribed || {}))) {
+    const automatic = [...new Set([...Object.keys(state.liked || {}), ...Object.keys(state.subscribed || {})])];
+    // 구독 CSV가 커도 매번 모든 채널의 업로드 목록을 조회하지 않는다.
+    const seedLimit = 12;
+    for (let i = 0; i < Math.min(automatic.length, seedLimit); i++) {
+      const id = automatic[((run - 1) * seedLimit + i) % automatic.length];
       if (!seeds.some(s => s.id === id)) {
         const meta = (state.liked || {})[id] || (state.subscribed || {})[id];
         seeds.push({ name: meta.title, id, title: meta.title, auto: true });
@@ -263,11 +294,13 @@
     // 다른 기기에서 최근 3일 안에 후보로 나온 채널(이 기기에서 나온 것은 아래 찾기 횟수 규칙을 따른다)
     const elsewhere = id => !(state.shown || {})[id] && (state.shownAt || {})[id] > o.now - 3 * 86400000;
     const listed = o.exclude || new Set(); // 「더 찾기」: 지금 목록에 이미 있는 채널
-    const excluded = id => listed.has(id) || elsewhere(id) || seedIds.has(id) || watched.has(id) || (state.blocked || {})[id] || (state.liked || {})[id] ||
-      (state.subscribed || {})[id] || ((state.shown || {})[id] || []).filter(r => run - r <= 3).length >= 1;
+    const excluded = id => listed.has(id) || elsewhere(id) || seedIds.has(id) || watched.has(id) || markedChannel(state, id) || ((state.shown || {})[id] || []).filter(r => run - r <= 3).length >= 1;
 
     // 4~7을 한 바퀴로 돌고, 거른 뒤 count에 못 미치면 다음 검색어로 최대 extraRounds 바퀴 더 돈다.
-    const after = new Date(o.now - 30 * DAY).toISOString();
+    const after = new Date(o.now - 30 * DAY).toISOString().slice(0, 10) + 'T00:00:00Z';
+    const pages = Object.assign({}, state.searchDay === after ? state.searchPages : {});
+    const continuations = [];
+
     const done = new Set(); // 채널 정보까지 받아 본 후보(다음 바퀴에서 다시 보지 않음)
     const cards = [];
     let tooSmall = 0, lowViews = 0, rounds = 0;
@@ -277,13 +310,29 @@
       const topics = pickTopics(rot, Object.assign({}, o, { noInterests: round > 0 }));
       rot = { runCount: rot.runCount, genreIndex: topics.nextGenreIndex, sameIndex: topics.nextSameIndex };
       rounds = round + 1;
+      const requests = continuations.splice(0);
       for (const [list, kind] of [[topics.same, 'same'], [topics.fresh, 'fresh']]) {
-        for (const t of list) {
+        for (const t of list) requests.push({ t, kind });
+      }
+      const requested = new Set();
+      for (const { t, kind } of requests) {
+          const key = JSON.stringify([t.q, t.duration, t.order]);
+          if (round && requested.size >= 3) break;
+          if (requested.has(key)) continue;
+          if (pages[key] === null) continue;
+          requested.add(key);
+          if ((round || pages[key]) && o.canSearchMore && !o.canSearchMore()) break;
           progress((round ? '후보 ' + cards.length + '개라 더 찾는 중: ' : '검색 중: ') + t.q);
-          const vids = await client.searchVideos(t.q, { publishedAfter: after, videoDuration: t.duration, order: t.order });
+          const params = { publishedAfter: after, videoDuration: t.duration, order: t.order };
+          let vids;
+          if (client.searchVideoPage) {
+            const page = await client.searchVideoPage(t.q, { ...params, pageToken: pages[key] });
+            pages[key] = page.next;
+            vids = page.list;
+            if (page.next) continuations.push({ t, kind });
+          } else vids = await client.searchVideos(t.q, params);
           const why = (kind === 'same' ? (t.taste ? '👍 채널 단어 · ' : '') : '새 분야 · ') + '「' + t.q + '」 ' + ORDER_WORD[t.order || 'viewCount'];
           vids.forEach((v, i) => pool.add(v.channelId, kind, Math.max(0.5, 2 - i * 0.08), why));
-        }
       }
       const need = o.count - cards.length;
       const cands = [...pool.map.values()].filter(c => !done.has(c.id) && !excluded(c.id));
@@ -339,7 +388,7 @@
       cards: mixed.list,
       notes,
       seeds: seeds.filter(s => !s.auto),
-      stateUpdate: { runCount: run, genreIndex: rot.genreIndex, sameIndex: rot.sameIndex, shown },
+      stateUpdate: { searchDay: after, searchPages: pages, runCount: run, genreIndex: rot.genreIndex, sameIndex: rot.sameIndex, shown },
     };
   }
 
@@ -374,5 +423,5 @@
   }
 
   return { DEFAULT_SEEDS, SAME_TOPICS, NEW_INTERESTS, GENRES, ORDERS, extractChannelRefs, historyChannels, matchSeed,
-    pickTopics, mix, engagement, popularity, medianViews, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, viewsPerHour, arrangePopular, mergeRoundRobin, parseTopics, koCount, timeAgo, duration, normName };
+    markedChannel, subscriptionRows, pickTopics, mix, engagement, popularity, medianViews, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, viewsPerHour, arrangePopular, mergeRoundRobin, parseTopics, koCount, timeAgo, duration, normName };
 });

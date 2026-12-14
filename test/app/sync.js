@@ -5,8 +5,8 @@
   'use strict';
 
   const FILE = 'yt-discover-sync.json';
-  const VERSION = 2; // 2: 좋아요한 영상(likedV). 예전 앱이 이 항목을 지우지 않게 올림
-  const LISTS = ['liked', 'subscribed', 'blocked'];
+  const VERSION = 3; // 3: 취향 점수를 바꾸지 않는 이미 아는 채널(known)
+  const LISTS = ['liked', 'subscribed', 'blocked', 'known'];
   const MAX_SEEN = 5000, MAX_SEENF = 300, MAX_SHOWN = 1500, MAX_LIKEDV = 500;
 
   const seedKey = s => String(s.name || s.title || '').toLowerCase().replace(/\s+/g, '');
@@ -64,7 +64,7 @@
   }
   /** 두 묶음을 합친다(순서를 바꿔도 결과가 같다). */
   function merge(a, b) {
-    const out = { v: VERSION, marksAt: {}, seedsAt: {}, seeds: [], seen: {}, seenF: [], liked: {}, subscribed: {}, blocked: {} };
+    const out = { v: VERSION, marksAt: {}, seedsAt: {}, seeds: [], seen: {}, seenF: [], liked: {}, subscribed: {}, blocked: {}, known: {} };
     const ids = new Set();
     for (const p of [a, b]) { Object.keys(p.marksAt || {}).forEach(x => ids.add(x)); LISTS.forEach(l => Object.keys(p[l] || {}).forEach(x => ids.add(x))); }
     for (const id of ids) {
