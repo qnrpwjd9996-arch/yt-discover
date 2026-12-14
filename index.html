@@ -30,7 +30,8 @@
   button:disabled { opacity: .5; cursor: default; }
   a { color: inherit; text-decoration: none; }
 
-  header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line);
+   .sticky-controls { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+  header { border-bottom: 1px solid var(--line);
     display: flex; align-items: center; gap: 14px; padding: 10px 24px; flex-wrap: wrap; }
   header h1 { margin: 0; font-size: 18px; letter-spacing: -0.3px; }
   .ratio { display: flex; align-items: center; gap: 8px; color: var(--sub); font-size: 13px; }
@@ -39,16 +40,10 @@
   .grow { flex: 1; }
   .quota { color: var(--sub); font-size: 12px; }
 
-  main { max-width: 1320px; margin: 0 auto; padding: 14px 24px 60px; }
-  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
-  .bar > span.lab { color: var(--sub); font-size: 13px; margin-right: 2px; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--chip); border-radius: 8px; padding: 5px 10px; font-size: 13px; }
-  .chip small { color: var(--sub); }
-  .chip .x { background: none; padding: 0 2px; color: var(--sub); border-radius: 4px; }
-  .chip.unresolved { outline: 1px dashed var(--sub); }
-  .bar input[type=text] { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 5px 10px; width: 150px; }
-
-  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
+  main, .tab-controls { max-width: 1320px; margin: 0 auto; }
+  main { padding: 8px 24px 60px; }
+  .tab-controls { padding: 6px 24px 4px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
   .tabs button.on { background: var(--ink); color: var(--bg); }
   .sortbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--sub); margin: 4px 0; }
   .sortbar button { padding: 4px 10px; font-size: 12px; background: var(--chip); }
@@ -125,7 +120,7 @@
   dialog textarea { width: 100%; height: 70px; border: 1px solid var(--line); background: var(--bg2); color: var(--ink);
     border-radius: 8px; padding: 6px 8px; font: 12px/1.4 Consolas, monospace; }
 
-  /* 휴대폰: 한 손으로 넘기기 — 씨앗·섬네일은 옆으로 밀고, 버튼은 손가락 크기 */
+  /* 휴대폰: 한 손으로 넘기기 — 섬네일은 옆으로 밀고, 버튼은 손가락 크기 */
   @media (max-width: 640px) {
     body { font-size: 15px; }
     header { padding: 8px 12px; gap: 8px; }
@@ -136,9 +131,7 @@
     .grow { display: none; }
     header button { padding: 9px 11px; font-size: 14px; }
     main { padding: 8px 12px 40px; }
-    .bar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
-    .bar > * { flex: none; }
-    .chip { padding: 7px 10px; }
+    .tab-controls { padding-inline: 12px; }
     .tabs button { padding: 9px 14px; }
     .vids { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; scrollbar-width: none; }
     .v { flex: 0 0 74%; scroll-snap-align: start; }
@@ -149,6 +142,7 @@
 </style>
 </head>
 <body>
+<div class="sticky-controls">
 <header>
   <h1>새 채널 찾기</h1>
   <label class="ratio" title="같은 결(좋아하는 채널과 연결된 채널) : 새 분야(안 보던 분야)">
@@ -160,19 +154,13 @@
   <button id="historyBtn" title="Takeout 시청 기록을 넣으면 이미 본 채널을 빼고 씨앗을 기록에서 찾습니다">기록 넣기</button>
   <button id="settingsBtn">설정</button>
 </header>
-<main>
-  <div class="bar" id="seedBar"></div>
+<div class="tab-controls">
   <div class="tabs">
     <button data-tab="new" class="on">새 후보</button>
     <button data-tab="popular">인기 영상</button>
     <button data-tab="search">검색</button>
     <button data-tab="liked">관심·구독함</button>
     <button data-tab="blocked">제외·이미 알아요</button>
-  </div>
-  <div id="subImport" hidden>
-    <label>구독 목록 가져오기 (YouTube Takeout CSV) <input id="subFile" type="file" accept=".csv,text/csv"></label>
-    <details id="subPreview" hidden><summary></summary><ul></ul></details>
-    <button id="subApply" hidden>구독함에 추가</button><span id="subMessage" role="status"></span>
   </div>
   <form class="sortbar" id="searchForm" hidden>
     <select id="searchType" aria-label="검색 대상"><option value="channel">채널</option><option value="video">영상</option></select>
@@ -206,6 +194,14 @@
     <button data-psort="views">조회수순</button>
     <button data-psort="rate" title="올린 뒤 시간당 조회수">급상승순</button>
     <button data-psort="new">최신순</button>
+  </div>
+</div>
+</div>
+<main>
+  <div id="subImport" hidden>
+    <label>구독 목록 가져오기 (YouTube Takeout CSV) <input id="subFile" type="file" accept=".csv,text/csv"></label>
+    <details id="subPreview" hidden><summary></summary><ul></ul></details>
+    <button id="subApply" hidden>구독함에 추가</button><span id="subMessage" role="status"></span>
   </div>
   <div id="status"></div>
   <div id="notes"></div>
@@ -272,12 +268,12 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=7a69136b56a2"></script>
-<script src="app/discover.js?v=7a69136b56a2"></script>
-<script src="app/youtube-api.js?v=7a69136b56a2"></script>
-<script src="app/demo-client.js?v=7a69136b56a2"></script>
-<script src="app/taste.js?v=7a69136b56a2"></script>
-<script src="app/sync.js?v=7a69136b56a2"></script>
+<script src="app/analyze.js?v=6042fb7f9f01"></script>
+<script src="app/discover.js?v=6042fb7f9f01"></script>
+<script src="app/youtube-api.js?v=6042fb7f9f01"></script>
+<script src="app/demo-client.js?v=6042fb7f9f01"></script>
+<script src="app/taste.js?v=6042fb7f9f01"></script>
+<script src="app/sync.js?v=6042fb7f9f01"></script>
 <script>
 (() => {
   'use strict';
@@ -347,7 +343,7 @@
     try {
       const r = await S.syncOnce(gist, () => state, () => !busy && !demo && still(), () => {
         lastMarks = S.snapshot(state); save(K.state, state);
-        renderSeeds(); render();
+        render();
       });
       if (r === 'later') syncAgain = still();
       else if (still()) save(K.sync, { token: c.token, gistId: gist.id, at: Date.now() });
@@ -394,32 +390,6 @@
   function showRatio() { const r = state.ratio; $('ratio').value = r; $('ratioLab').textContent = r + ':' + (10 - r); }
   $('ratio').oninput = e => { state.ratio = +e.target.value; showRatio(); saveState(); };
 
-  // ---- 씨앗 ----
-  function renderSeeds() {
-    const bar = $('seedBar'); bar.replaceChildren();
-    const lab = document.createElement('span'); lab.className = 'lab'; lab.textContent = '씨앗'; bar.append(lab);
-    state.seeds.forEach((s, i) => {
-      const c = document.createElement('span'); c.className = 'chip' + (s.id ? '' : ' unresolved');
-      c.title = s.id ? (s.title || s.name) + ' (' + s.id + ')' : '아직 채널을 찾지 않음 — 찾기를 누르면 기록이나 검색으로 찾습니다';
-      const a = document.createElement(s.id ? 'a' : 'span');
-      if (s.id) { a.href = 'https://www.youtube.com/channel/' + s.id; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
-      a.textContent = s.name;
-      c.append(a);
-      if (s.title && D.normName(s.title) !== D.normName(s.name)) { const sm = document.createElement('small'); sm.textContent = s.title; c.append(sm); }
-      const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = '씨앗에서 빼기';
-      x.onclick = () => { state.seeds.splice(i, 1); saveState(); renderSeeds(); };
-      c.append(x); bar.append(c);
-    });
-    const inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = '+ 좋아하는 채널 (쉼표로 여러 개)';
-    inp.onkeydown = e => {
-      if (e.key !== 'Enter' || !inp.value.trim()) return;
-      for (const name of inp.value.split(/[,，\n]/).map(s => s.trim()).filter(Boolean)) // 쉼표로 여러 개
-        if (!state.seeds.some(s => D.normName(s.name) === D.normName(name))) state.seeds.push({ name });
-      saveState(); renderSeeds(); $('seedBar').querySelector('input').focus();
-    };
-    bar.append(inp);
-  }
-
   // 기록에서 씨앗 ID 채우기(할당량 0)
   async function resolveSeedsFromHistory() {
     const h = await idb.get('history');
@@ -442,7 +412,7 @@
       const hc = D.historyChannels(records);
       await idb.set('history', { byName: [...hc.byName], watched: [...hc.watched], count: records.length, at: Date.now() });
       const n = await resolveSeedsFromHistory();
-      saveState(); renderSeeds();
+      saveState();
       setStatus('시청 기록 ' + records.length.toLocaleString('ko-KR') + '건, 본 채널 ' + hc.watched.size.toLocaleString('ko-KR') + '개를 넣었습니다. 이 채널들은 후보에서 뺍니다.' + (n ? ' 씨앗 ' + n + '개를 기록에서 찾았습니다.' : ''));
     } catch (err) { setStatus(err.message || String(err), true); }
   };
@@ -463,7 +433,6 @@
       const h = await idb.get('history');
       const client = makeClient();
       if (demo && !state.seeds.length) state.seeds = [{ name: '예시 씨앗 1' }, { name: '예시 씨앗 2' }];
-      if (!demo && !state.seeds.length) setStatus('씨앗(좋아하는 채널)이 없어 분야 검색으로만 찾습니다. 위 칸에 좋아하는 채널을 넣으면 출연·합방 채널도 찾습니다.');
       const r = await D.runDiscovery(client, state, {
         ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, extraRounds: 2, canSearchMore: () => quotaLeft() >= 1000, tasteQueries: state.tasteOn ? T.queries(taste(), 12) : [], exclude: append ? new Set((state.cards || []).map(c => c.id)) : undefined, watched: new Map(h ? h.watched : []),
         onProgress: t => { setStatus(t + '…'); showQuota(); },
@@ -475,8 +444,8 @@
       state.cards = before.concat(r.cards.filter(c => !have.has(c.id))); state.notes = r.notes;
       saveState();
       const added = state.cards.length - before.length;
-      setStatus(added ? '새 후보 ' + (append ? added + '개 더해 ' : '') + state.cards.length + '개' : (append ? '더 찾을 새 채널이 없습니다(오늘 검색한 분야는 다 봤습니다). 씨앗을 더하거나 비율·최소 규모를 바꿔 보세요.' : '새 후보를 찾지 못했습니다. 씨앗을 더하거나 비율·최소 규모를 바꿔 보세요.'));
-      tab = 'new'; renderTabs(); renderSeeds(); render();
+      setStatus(added ? '새 후보 ' + (append ? added + '개 더해 ' : '') + state.cards.length + '개' : (append ? '더 찾을 새 채널이 없습니다(오늘 검색한 분야는 다 봤습니다). 비율·최소 규모를 바꾸거나 검색에서 관심 채널을 추가해 보세요.' : '새 후보를 찾지 못했습니다. 비율·최소 규모를 바꾸거나 검색에서 관심 채널을 추가해 보세요.'));
+      tab = 'new'; renderTabs(); render();
     } catch (err) {
       setStatus(err.message || String(err), true);
       if (err.raw) { // Google이 보낸 오류 원문(키는 들어 있지 않음): 화면을 찍어 보내면 원인을 짚을 수 있다
@@ -911,7 +880,7 @@
       const data = JSON.parse(text);
       if (!data || !Array.isArray(data.seeds)) throw new Error('백업 형식이 아닙니다.');
       for (const k of ['seeds', 'liked', 'blocked', 'known', 'subscribed', 'shown', 'runCount', 'genreIndex', 'sameIndex', 'ratio']) if (k in data) state[k] = data[k];
-      saveState(); showRatio(); renderSeeds(); render(); $('settings').close(); setStatus('백업을 가져왔습니다.');
+      saveState(); showRatio(); render(); $('settings').close(); setStatus('백업을 가져왔습니다.');
     } catch (err) { setStatus(err instanceof SyntaxError ? '백업 글이 잘렸거나 형식이 다릅니다.' : (err.message || String(err)), true); $('settings').close(); }
   }
   $('copyBackup').onclick = async () => {
@@ -934,7 +903,7 @@
   // 키를 이 주소에서만 쓰도록 제한하는 규칙(설정 창 안내용)
   $('siteRule').textContent = /^https?:$/.test(location.protocol) ? location.origin + '/*' : '(웹 주소에서 열면 표시)';
 
-  showRatio(); renderSeeds(); render(); showQuota();
+  showRatio(); render(); showQuota();
   if (localStorage.getItem(K.key)) askPersist();
   syncSoon(0);
   if (!localStorage.getItem(K.key)) setStatus('처음이면 「설정」에서 API 키를 넣거나 「예시로 보기」를 눌러 보세요.');
