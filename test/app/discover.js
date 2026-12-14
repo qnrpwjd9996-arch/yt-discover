@@ -262,7 +262,8 @@
     // 5) 빼기: 씨앗·본 채널·👎·이미 고른 채널·최근 3번 보여 줬는데 반응 없던 채널
     // 다른 기기에서 최근 3일 안에 후보로 나온 채널(이 기기에서 나온 것은 아래 찾기 횟수 규칙을 따른다)
     const elsewhere = id => !(state.shown || {})[id] && (state.shownAt || {})[id] > o.now - 3 * 86400000;
-    const excluded = id => elsewhere(id) || seedIds.has(id) || watched.has(id) || (state.blocked || {})[id] || (state.liked || {})[id] ||
+    const listed = o.exclude || new Set(); // 「더 찾기」: 지금 목록에 이미 있는 채널
+    const excluded = id => listed.has(id) || elsewhere(id) || seedIds.has(id) || watched.has(id) || (state.blocked || {})[id] || (state.liked || {})[id] ||
       (state.subscribed || {})[id] || ((state.shown || {})[id] || []).filter(r => run - r <= 3).length >= 1;
 
     // 4~7을 한 바퀴로 돌고, 거른 뒤 count에 못 미치면 다음 검색어로 최대 extraRounds 바퀴 더 돈다.
