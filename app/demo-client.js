@@ -36,6 +36,14 @@
       views: v.views * 8 + i * 1000, duration: i % 5 === 0 ? 'PT45S' : v.duration, publishedAt: now - (2 + (i * 7) % 150) * 3600e3 }));
     const seedUploads = [{ videoId: 's1', title: '합방', description: '출연 @demo0 @demo1 @demo0\n문의 demo@example.com' }];
     return {
+      manualSearch: async (type, query) => {
+        const q = query.trim().toLowerCase();
+        if (!q) return [];
+        if (type === 'channel') return all.filter(ch => ch.title.toLowerCase().includes(q) || ch.handle === q)
+          .slice(0, 20).map(channel => ({ channel }));
+        return [...vids.values()].filter(v => v.title.toLowerCase().includes(q)).slice(0, 20)
+          .map(video => ({ video, channel: channels.get(video.channelId) }));
+      },
       searchChannel: async name => ({ id: id('seed-' + name), title: name }),
       uploads: async (pl, max) => (uploads.get(pl) || seedUploads).slice(0, max),
       channelByHandle: async h => channels.get(id(h)) || null,

@@ -48,7 +48,7 @@
   .chip.unresolved { outline: 1px dashed var(--sub); }
   .bar input[type=text] { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 5px 10px; width: 150px; }
 
-  .tabs { display: flex; gap: 8px; margin: 14px 0 6px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
   .tabs button.on { background: var(--ink); color: var(--bg); }
   .sortbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--sub); margin: 4px 0; }
   .sortbar button { padding: 4px 10px; font-size: 12px; background: var(--chip); }
@@ -165,9 +165,20 @@
   <div class="tabs">
     <button data-tab="new" class="on">새 후보</button>
     <button data-tab="popular">인기 영상</button>
+    <button data-tab="search">검색</button>
     <button data-tab="liked">관심·구독함</button>
-    <button data-tab="blocked">제외</button>
+    <button data-tab="blocked">제외·이미 알아요</button>
   </div>
+  <div id="subImport" hidden>
+    <label>구독 목록 가져오기 (YouTube Takeout CSV) <input id="subFile" type="file" accept=".csv,text/csv"></label>
+    <details id="subPreview" hidden><summary></summary><ul></ul></details>
+    <button id="subApply" hidden>구독함에 추가</button><span id="subMessage" role="status"></span>
+  </div>
+  <form class="sortbar" id="searchForm" hidden>
+    <select id="searchType" aria-label="검색 대상"><option value="channel">채널</option><option value="video">영상</option></select>
+    <input type="text" id="searchQuery" aria-label="검색어" placeholder="채널명 또는 @핸들" required>
+    <button type="submit">검색하기</button>
+  </form>
   <div class="sortbar" id="sortBar">
     <span>정렬</span>
     <button data-sort="rec" class="on">추천순</button>
@@ -261,12 +272,12 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=da3d9c962a35"></script>
-<script src="app/discover.js?v=da3d9c962a35"></script>
-<script src="app/youtube-api.js?v=da3d9c962a35"></script>
-<script src="app/demo-client.js?v=da3d9c962a35"></script>
-<script src="app/taste.js?v=da3d9c962a35"></script>
-<script src="app/sync.js?v=da3d9c962a35"></script>
+<script src="app/analyze.js?v=7a69136b56a2"></script>
+<script src="app/discover.js?v=7a69136b56a2"></script>
+<script src="app/youtube-api.js?v=7a69136b56a2"></script>
+<script src="app/demo-client.js?v=7a69136b56a2"></script>
+<script src="app/taste.js?v=7a69136b56a2"></script>
+<script src="app/sync.js?v=7a69136b56a2"></script>
 <script>
 (() => {
   'use strict';
@@ -289,7 +300,7 @@
   const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
   // 저장된 것이 없을 때 검색 순서를 늘 처음부터 시작하면, 저장소가 비워진 기기에서 매번 같은 결과가 나온다 → 시작 위치를 무작위로
   const startAt = Math.floor(Math.random() * 1000);
-  const state = Object.assign({ since: Date.now(), seeds: D.DEFAULT_SEEDS.map(name => ({ name })), liked: {}, blocked: {}, subscribed: {}, shown: {},
+  const state = Object.assign({ since: Date.now(), seeds: D.DEFAULT_SEEDS.map(name => ({ name })), liked: {}, known: {}, blocked: {}, subscribed: {}, shown: {},
     runCount: startAt, genreIndex: startAt, ratio: 7, sort: 'rec', minSubs: 50000, pop: { period: 'chart', cat: '', noShorts: false, hideSeen: true, sort: 'chart', topics: '' }, seen: {}, seenF: [], tasteOn: true, cards: [], notes: [] }, load(K.state, {}));
   if (state.pop.hideSeen == null) state.pop.hideSeen = true; // 예전 저장본에 없던 설정
   if (!state.seen) state.seen = {};
@@ -496,7 +507,8 @@
     (c.reasons || []).forEach(r => why.append(el('span', null, r)));
     if (tasteOn()) { const tr = T.reasons(cardTaste || taste(), T.cardFeatures(c)); if (tr.length) why.append(el('span', 'taste', '취향: ' + tr.join('·'))); }
     info.append(name, stats, why);
-    head.append(av, info, el('span', 'pool ' + c.pool, c.pool === 'same' ? '같은 결' : '새 분야'));
+    head.append(av, info);
+    if (c.pool) head.append(el('span', 'pool ' + c.pool, c.pool === 'same' ? '같은 결' : '새 분야'));
     art.append(head);
 
     const vids = el('div', 'vids');
@@ -513,19 +525,21 @@
       a.title = v.title;
       vids.append(a);
     }
-    art.append(vids);
+    if (vids.childElementCount) art.append(vids);
 
     const acts = el('div', 'acts');
     const meta = { title: ch.title, card: c, at: Date.now() };
     const btn = (label, list, onCls) => {
       const b = el('button', state[list][ch.id] ? onCls : '', (state[list][ch.id] ? '✓ ' : '') + label);
       b.onclick = () => {
-        const prev = { liked: state.liked[ch.id], blocked: state.blocked[ch.id], subscribed: state.subscribed[ch.id] };
+        const prev = { known: state.known[ch.id], liked: state.liked[ch.id], blocked: state.blocked[ch.id], subscribed: state.subscribed[ch.id] };
         if (state[list][ch.id]) delete state[list][ch.id];
         else {
           state[list][ch.id] = meta;
-          if (list === 'blocked') { delete state.liked[ch.id]; delete state.subscribed[ch.id]; }
-          else delete state.blocked[ch.id];
+          if (list === 'blocked' || list === 'known') {
+            delete state.liked[ch.id]; delete state.subscribed[ch.id];
+            delete state[list === 'known' ? 'blocked' : 'known'][ch.id];
+          } else { delete state.blocked[ch.id]; delete state.known[ch.id]; }
         }
         saveState();
         if (tab !== 'new') { render(); return; }
@@ -533,7 +547,7 @@
         const next = art.nextSibling;
         art.remove();
         if (!document.querySelector('#grid .card')) render();
-        showUndo(ch.title + ' → ' + (list === 'blocked' ? '제외' : '관심·구독함'), () => {
+        showUndo(ch.title + ' → ' + (list === 'known' ? '이미 알아요' : list === 'blocked' ? '제외' : '관심·구독함'), () => {
           for (const k of Object.keys(prev)) { if (prev[k]) state[k][ch.id] = prev[k]; else delete state[k][ch.id]; }
           saveState();
           if (tab === 'new' && next && next.isConnected) next.before(art); else render();
@@ -541,7 +555,7 @@
       };
       return b;
     };
-    acts.append(btn('👍 관심', 'liked', 'on-like'), btn('👎 제외', 'blocked', 'on-block'), btn('구독함', 'subscribed', 'on-like'));
+    acts.append(btn('👍 관심', 'liked', 'on-like'), btn('👎 제외', 'blocked', 'on-block'), btn('구독함', 'subscribed', 'on-like'), btn('이미 알아요', 'known', 'on-like'));
     art.append(acts);
     return art;
   }
@@ -590,7 +604,9 @@
     vb.onclick = () => { const on = !(state.likedV[v.id] && state.likedV[v.id].on);
       state.likedV[v.id] = { on, at: Date.now(), title: v.title, f: T.videoFeatures(v).filter(f => !f.startsWith('ch:')) }; saveState(); showV(); };
     showV();
-    ch.append(vb, lb, bb); a.dataset.ch = v.channelId;
+    const kb = el('button', null, '이미 알아요');
+    kb.onclick = () => blockChannelFromVideo(v, 'known');
+    ch.append(vb, lb, bb, kb); a.dataset.ch = v.channelId;
     const rate = D.viewsPerHour(v, Date.now());
     const meta = ['조회수 ' + (v.views == null ? '비공개' : D.koCount(v.views) + '회'), D.timeAgo(v.publishedAt),
       '시간당 ' + D.koCount(Math.round(rate)) + '회'];
@@ -608,30 +624,30 @@
         { id, title: v.channelTitle || '채널', handle: '', thumb: '', subs: null, hiddenSubs: true, videoCount: 0 };
       const c = { id, pool: 'same', reasons: ['인기 영상에서 담음'], channel: info, videos: [v] };
       state.liked[id] = { title: info.title, card: c, at: Date.now() };
-      delete state.blocked[id];
+      delete state.blocked[id]; delete state.known[id];
       saveState(); showQuota();
-      btn.className = 'on-like'; btn.textContent = '✓ 채널 관심';
+      if (tab === 'popular') render();
     } catch (err) { setStatus(err.message || String(err), true); }
     btn.disabled = false;
   }
   // 인기 영상의 채널 빼기: 그 채널 영상을 바로 숨긴다(목록을 다시 그리지 않아 보던 위치 유지).
-  async function blockChannelFromVideo(v) {
+  async function blockChannelFromVideo(v, list = 'blocked') {
     const id = v.channelId, title = v.channelTitle || '채널';
-    const prev = { liked: state.liked[id], blocked: state.blocked[id], subscribed: state.subscribed[id] };
+    const prev = { known: state.known[id], liked: state.liked[id], blocked: state.blocked[id], subscribed: state.subscribed[id] };
     const meta = { title, at: Date.now(), card: { id, pool: 'same', reasons: ['인기 영상에서 뺌'],
       channel: { id, title, handle: '', thumb: '', subs: null, hiddenSubs: true, videoCount: 0 }, videos: [v] } };
-    state.blocked[id] = meta; delete state.liked[id]; delete state.subscribed[id];
+    delete state[list === 'known' ? 'blocked' : 'known'][id]; state[list][id] = meta; delete state.liked[id]; delete state.subscribed[id];
     saveState();
     const nodes = [...document.querySelectorAll('#grid .pv')].filter(n => n.dataset.ch === id && !n.hidden);
     nodes.forEach(n => { n.hidden = true; });
-    showUndo(title + ' → 제외', () => {
+    showUndo(title + (list === 'known' ? ' → 이미 알아요' : ' → 제외'), () => {
       for (const k of Object.keys(prev)) { if (prev[k]) state[k][id] = prev[k]; else delete state[k][id]; }
       saveState(); nodes.forEach(n => { n.hidden = false; });
       if (nodes.length && !nodes[0].isConnected) render();
     });
     try { // 「제외」 탭에 보일 채널 정보(1단위). 못 받아도 제외는 그대로다.
       const info = (await makeClient().channelsByIds([id]))[0];
-      if (info && state.blocked[id] === meta) { meta.card.channel = info; meta.title = info.title; saveState(); showQuota(); if (tab === 'blocked') render(); }
+      if (info && state[list][id] === meta) { meta.card.channel = info; meta.title = info.title; saveState(); showQuota(); if (tab === 'blocked') render(); }
     } catch (_) { /* 제외는 이미 저장됨 */ }
   }
   // 본 영상: 눌러 본 영상 ID와 시각(최근 5000개까지). 지금 화면에선 흐리게, 다음에 그릴 때 「본 영상 빼기」면 뺀다.
@@ -646,7 +662,7 @@
   }
   // 걸러낸 뒤(쇼츠·👎·본 영상·중복) 보이는 영상 수
   const popShown = list => {
-    const out = D.arrangePopular(list, { sort: state.pop.sort, noShorts: state.pop.noShorts, blocked: state.blocked,
+    const out = D.arrangePopular(list, { sort: state.pop.sort, noShorts: state.pop.noShorts, blocked: state.blocked, subscribed: state.subscribed, known: state.known, liked: state.liked,
       seen: state.seen, hideSeen: state.pop.hideSeen });
     return state.pop.sort === 'chart' && tasteOn() ? T.blend(taste(), out, T.videoFeatures) : out; // 기본 순서에 취향 반영
   };
@@ -738,16 +754,55 @@
   $('myTopics').onchange = () => popSet({ topics: D.parseTopics($('myTopics').value).join(', ') });
   $('hideSeen').onchange = () => popSet({ hideSeen: $('hideSeen').checked });
 
+  let searchResults = [], searchMessage = '', searchError = false, searchRequest = 0;
+  $('searchType').onchange = () => {
+    ++searchRequest;
+    searchResults = []; searchMessage = ''; searchError = false;
+    $('searchQuery').placeholder = $('searchType').value === 'channel' ? '채널명 또는 @핸들' : '영상 제목 또는 검색어';
+    render();
+  };
+  $('searchForm').onsubmit = async event => {
+    event.preventDefault();
+    const query = $('searchQuery').value.trim();
+    if (!query) { $('searchQuery').focus(); return; }
+    if (!demo && !localStorage.getItem(K.key)) { openSettings(); return; }
+    const request = ++searchRequest;
+    searchResults = []; searchMessage = '검색 중…'; searchError = false;
+    render();
+    try {
+      const results = await makeClient().manualSearch($('searchType').value, query);
+      if (request !== searchRequest) return;
+      searchResults = results;
+      searchMessage = results.length ? '「' + query + '」 검색 결과 ' + results.length + '개' : '「' + query + '」 검색 결과가 없습니다.';
+    } catch (err) {
+      if (request !== searchRequest) return;
+      searchError = true; searchMessage = err.message || String(err);
+    } finally {
+      showQuota();
+      if (tab === 'search' && request === searchRequest) render();
+    }
+  };
+
   function render() {
     cardTaste = tasteOn() ? taste() : null; renderTasteToggles();
-    $('sortBar').hidden = tab === 'popular'; $('popBar').hidden = tab !== 'popular';
+    $('subImport').hidden = tab !== 'liked';
+    $('searchForm').hidden = tab !== 'search';
+    $('sortBar').hidden = tab === 'popular' || tab === 'search'; $('popBar').hidden = tab !== 'popular';
     if (tab === 'popular') { renderPopBar(); renderPopular(); return; }
     const grid = $('grid'); grid.className = 'grid'; grid.replaceChildren();
+    if (tab === 'search') {
+      $('notes').textContent = '';
+      setStatus(searchMessage, searchError);
+      for (const { channel, video } of searchResults) {
+        grid.append(card({ id: channel.id, channel, videos: video ? [video] : [] }));
+      }
+      return;
+    }
     let list;
     // 이미 고른 채널(관심·구독함·제외)은 새 후보에 보이지 않는다
-    if (tab === 'new') list = (state.cards || []).filter(c => c && !state.liked[c.id] && !state.subscribed[c.id] && !state.blocked[c.id]);
+    if (tab === 'new') list = (state.cards || []).filter(c => c && !D.markedChannel(state, c.id));
     else if (tab === 'liked') list = Object.values(Object.assign({}, state.liked, state.subscribed)).sort((a, b) => b.at - a.at).map(m => m.card);
-    else list = Object.values(state.blocked).sort((a, b) => b.at - a.at).map(m => m.card);
+    else list = Object.values({ ...state.blocked, ...state.known }).sort((a, b) => b.at - a.at).map(m => m.card);
     $('notes').textContent = tab === 'new' ? (state.notes || []).join(' ') : '';
     if (!list.length && tab === 'new' && (state.cards || []).length) {
       grid.append(el('div', 'empty', '찾은 후보를 다 골랐습니다.'));
@@ -782,7 +837,7 @@
   document.querySelectorAll('.tasteToggle input').forEach(i => i.onchange = () => { state.tasteOn = i.checked; saveState(); render(); });
 
   function renderTabs() { document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab)); }
-  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderTabs(); render(); });
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; setStatus(''); renderTabs(); render(); });
 
   // ---- 설정 ----
   function openSettings() { $('keyInput').value = localStorage.getItem(K.key) || ''; showStorage(); $('syncToken').value = (syncConf() || {}).token || ''; showSync(); $('settings').showModal(); }
@@ -822,12 +877,40 @@
   };
   $('keyClear').onclick = () => { localStorage.removeItem(K.key); $('keyInput').value = ''; setStatus('키를 지웠습니다.'); };
   $('demoBtn').onclick = () => { demo = true; $('settings').close(); showQuota(); run(); };
+  let pendingSubs = [], importRequest = 0;
+  $('subFile').onchange = async event => {
+    const file = event.target.files[0], request = ++importRequest;
+    pendingSubs = []; $('subApply').hidden = $('subPreview').hidden = true;
+    $('subMessage').textContent = ''; event.target.value = '';
+    if (!file) return;
+    try {
+      const rows = D.subscriptionRows(await file.text());
+      if (request !== importRequest) return;
+      pendingSubs = rows.filter(ch => !state.subscribed[ch.id]);
+      $('subMessage').textContent = rows.length ? '이미 등록 ' + (rows.length - pendingSubs.length) + '개' : '채널 ID가 있는 Takeout 구독 CSV를 선택하세요.';
+      $('subPreview').querySelector('summary').textContent = '추가 예정 ' + pendingSubs.length + '개';
+      $('subPreview').querySelector('ul').replaceChildren(...pendingSubs.map(ch => el('li', null, ch.title)));
+      $('subApply').hidden = $('subPreview').hidden = !pendingSubs.length;
+    } catch (err) { if (request === importRequest) $('subMessage').textContent = err.message; }
+  };
+  $('subApply').onclick = () => {
+    let added = 0;
+    for (const { id, title } of pendingSubs) {
+      if (state.subscribed[id]) continue;
+      const old = state.liked[id] || state.known[id] || state.blocked[id];
+      const card = old ? old.card : { id, channel: { id, title, hiddenSubs: true, videoCount: 0 }, videos: [] };
+      state.subscribed[id] = { title, at: Date.now(), card };
+      delete state.blocked[id]; delete state.known[id]; added++;
+    }
+    saveState(); pendingSubs = []; $('subApply').hidden = $('subPreview').hidden = true;
+    $('subMessage').textContent = '구독함에 ' + added + '개 추가했습니다.'; render();
+  };
   const backupJson = () => JSON.stringify(Object.assign({}, state, { cards: [], notes: [] }));
   function importBackup(text) {
     try {
       const data = JSON.parse(text);
       if (!data || !Array.isArray(data.seeds)) throw new Error('백업 형식이 아닙니다.');
-      for (const k of ['seeds', 'liked', 'blocked', 'subscribed', 'shown', 'runCount', 'genreIndex', 'sameIndex', 'ratio']) if (k in data) state[k] = data[k];
+      for (const k of ['seeds', 'liked', 'blocked', 'known', 'subscribed', 'shown', 'runCount', 'genreIndex', 'sameIndex', 'ratio']) if (k in data) state[k] = data[k];
       saveState(); showRatio(); renderSeeds(); render(); $('settings').close(); setStatus('백업을 가져왔습니다.');
     } catch (err) { setStatus(err instanceof SyntaxError ? '백업 글이 잘렸거나 형식이 다릅니다.' : (err.message || String(err)), true); $('settings').close(); }
   }
