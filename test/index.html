@@ -162,7 +162,47 @@
   .quick { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 3px; margin-top: 7px; }
   .quick button { padding: 0; min-height: 40px; font-size: 15px; border-radius: 10px; }
   .quick button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
-  .quick button:last-child { font-size: 20px; }
+  .quick .enqueue { grid-column: 1 / -1; font-size: 13px; min-height: 34px; }
+  .quick button.menu { font-size: 20px; }
+  .quick button.enqueue { color: var(--ink); }
+  #playerDock { background: var(--bg); border-bottom: 1px solid var(--line); }
+  #playerHost { height: clamp(200px, 56.25vw, 245px); background: #000; }
+  #playerHost iframe { display: block; width: 100%; height: 100%; border: none; }
+  #playerInfo { display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
+  #playerInfo button, #queueDialog button { min-height: 36px; padding: 6px 10px; }
+  #nowPlaying { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: bold; }
+  @media(max-width: 640px) {
+    .playing header h1, .playing header .quota { display: none; }
+    .playing header { padding-block: 2px; justify-content: flex-end; }
+    .playing header #queueOpen { margin-right: auto; }
+    .playing header button { padding-block: 5px; }
+    .playing #playerHost { height: 200px; }
+    .playing .tab-controls { padding-block: 0; }
+  }
+  #playerMessage:not(:empty) { padding: 4px 10px; font-size: 13px; }
+  #queueDialog { width: min(520px, 96vw); }
+  #queueItems { padding: 0; margin: 12px 0; list-style: none; }
+  #queueItems li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); padding: 5px 0; }
+  #queueItems li button:first-child { flex: 1; text-align: left; white-space: normal; overflow-wrap: anywhere; background: transparent; }
+  #queueCurrent { overflow-wrap: anywhere; }
+  #queueCurrent:not(:empty) { margin: 8px 0; }
+  @media(max-width: 640px) {
+    header { gap: 5px; }
+    header h1 { font-size: 15px; }
+    header button { padding: 8px; font-size: 13px; }
+    header .quota { font-size: 11px; }
+  }
+  @media(min-width: 960px), (orientation: landscape) and (min-width: 640px) {
+    body.playing { margin-right: clamp(290px, 36vw, 440px); }
+    .playing #playerDock { position: fixed; top: 0; right: 0; width: clamp(290px, 36vw, 440px); }
+    .playing #playerHost { height: clamp(200px, 20.25vw, 248px); }
+    .playing .grid:not(.vgrid) { grid-template-columns: minmax(0,1fr); }
+    .playing .grid.vgrid { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%),1fr)); }
+    .playing .grid.vgrid.custom { grid-template-columns: repeat(min(2,var(--cols)), minmax(0,1fr)); }
+    .playing .vids { display: flex; overflow-x: auto; }
+    .playing .vids .v { flex: 0 0 min(250px,85%); }
+  }
+
   #actionsDlg button, #filterDlg label { display: block; width: 100%; margin: 8px 0; padding: 10px; }
   #filterDlg select { background: var(--chip); border: 0; border-radius: 6px; padding: 6px; }
   #quality { margin: 12px 0; }
@@ -181,6 +221,15 @@
 </head>
 <body>
 <div class="sticky-controls">
+<section id="playerDock" aria-label="현재 재생" hidden>
+  <div id="playerHost"></div>
+  <div id="playerInfo">
+    <a id="nowPlaying" target="_blank" rel="noopener" title="YouTube에서 열기"></a>
+    <button id="playNext">다음 ▶</button>
+    <button id="playerClose" aria-label="재생 종료">✕</button>
+  </div>
+  <div id="playerMessage" role="status"></div>
+</section>
 <header>
   <h1>영상 발견</h1>
 
@@ -188,6 +237,7 @@
   <span class="grow"></span>
   <span class="quota" id="quota"></span>
 
+  <button id="queueOpen">대기열 0</button>
   <button id="settingsBtn">설정</button>
 </header>
 <div class="tab-controls">
@@ -261,6 +311,13 @@
 </main>
 <div id="undo" role="status" hidden></div>
 
+<dialog id="queueDialog" aria-labelledby="queueHeading">
+  <h2 id="queueHeading">재생 대기열</h2>
+  <div id="queueCurrent"></div>
+  <button id="queueStart" class="primary">첫 영상 재생</button>
+  <ol id="queueItems"></ol>
+  <form method="dialog" class="row"><button>닫기</button></form>
+</dialog>
 <dialog id="moreDlg" aria-labelledby="moreHead">
   <h2 id="moreHead">이 영상에서 더 찾기</h2>
   <p class="hint" id="moreSrc"></p>
@@ -348,14 +405,15 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=4582b83a2cf6"></script>
-<script src="app/discover.js?v=4582b83a2cf6"></script>
-<script src="app/youtube-api.js?v=4582b83a2cf6"></script>
-<script src="app/demo-client.js?v=4582b83a2cf6"></script>
-<script src="app/taste.js?v=4582b83a2cf6"></script>
-<script src="app/sync.js?v=4582b83a2cf6"></script>
-<script src="app/explore.js?v=4582b83a2cf6"></script>
-<script src="app/gems.js?v=4582b83a2cf6"></script>
+<script src="app/analyze.js?v=d17f0255bf7c"></script>
+<script src="app/discover.js?v=d17f0255bf7c"></script>
+<script src="app/youtube-api.js?v=d17f0255bf7c"></script>
+<script src="app/demo-client.js?v=d17f0255bf7c"></script>
+<script src="app/taste.js?v=d17f0255bf7c"></script>
+<script src="app/sync.js?v=d17f0255bf7c"></script>
+<script src="app/explore.js?v=d17f0255bf7c"></script>
+<script src="app/gems.js?v=d17f0255bf7c"></script>
+<script src="app/player.js?v=d17f0255bf7c"></script>
 <script>
 (() => {
   'use strict';
@@ -559,6 +617,16 @@
   // ---- 카드 ----
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function ext(a, href) { a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
+  const playback = window.YTQueue.mount({
+    key: K.state + '-queue',
+    isDemo: () => demo,
+    onPlaying(v) {
+      markSeen(v.id, null, v);
+      for (const link of document.querySelectorAll('[data-video]')) {
+        if (link.dataset.video === v.id) link.closest('.pv')?.classList.add('seen');
+      }
+    }
+  });
   const hue = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 
   function card(c) {
@@ -582,7 +650,7 @@
     for (const v of c.videos || []) {
       if (tab === 'new' && (state.skipped[v.id]?.on || state.later[v.id]?.on)) continue;
       const box = el('div', 'v'), a = ext(el('a'), 'https://www.youtube.com/watch?v=' + v.id);
-      a.addEventListener('click', () => markSeen(v.id, null, Object.assign({ channelId: ch.id }, v)));
+      playback.bind(a, { channelId: ch.id, channelTitle: ch.title, ...v });
       const th = el('div', 'thumb');
       if (v.thumb) { const im = el('img'); im.src = v.thumb; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; th.append(im); }
       else { const ph = el('div', 'ph'); ph.style.background = 'linear-gradient(135deg, hsl(' + hue(v.id) + ' 50% 45%), hsl(' + (hue(v.id) + 60) % 360 + ' 55% 30%))'; th.append(ph); }
@@ -664,7 +732,7 @@
     const a = el('div', 'v pv');
     const link = ext(el('a'), 'https://www.youtube.com/watch?v=' + v.id);
     if (!viewingLibrary() && state.seen[v.id]) a.classList.add('seen');
-    link.addEventListener('click', () => markSeen(v.id, a, v));
+    playback.bind(link, v);
     const th = el('div', 'thumb');
     if (v.thumb) { const im = el('img'); im.src = v.thumb; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; th.append(im); }
     else { const ph = el('div', 'ph'); ph.style.background = 'linear-gradient(135deg, hsl(' + hue(v.id) + ' 50% 45%), hsl(' + (hue(v.id) + 60) % 360 + ' 55% 30%))'; th.append(ph); }
@@ -1007,6 +1075,7 @@
         b.onclick = () => { dlg.close(); action(b); };
         dlg.append(b);
       };
+      add('YouTube에서 열기', () => window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(v.id), '_blank', 'noopener'));
       if (v.channelId) {
         add('이 영상에서 더 찾기', () => openMore(v));
         add(state.liked[v.channelId] ? '관심 채널 해제' : '관심 채널에 추가', b => likeChannelFromVideo(v, b));
@@ -1016,6 +1085,8 @@
       add('닫기', () => {});
       dlg.showModal();
     });
+    row.lastElementChild.classList.add('menu');
+    row.append(playback.button(v));
     return row;
   }
 
@@ -1333,7 +1404,7 @@
     $('settings').close(); showQuota(); render(); setStatus(v ? '키를 저장했습니다.' : '');
   };
   $('keyClear').onclick = () => { localStorage.removeItem(K.key); $('keyInput').value = ''; setStatus('키를 지웠습니다.'); };
-  $('demoBtn').onclick = () => { demo = true; $('settings').close(); showQuota(); switchTab('explore'); X.mode = 'feed'; loadFeed(); };
+  $('demoBtn').onclick = () => { demo = true; playback.demo(); $('settings').close(); showQuota(); switchTab('explore'); X.mode = 'feed'; loadFeed(); };
   let pendingSubs = [], importRequest = 0;
   $('subFile').onchange = async event => {
     const file = event.target.files[0], request = ++importRequest;
