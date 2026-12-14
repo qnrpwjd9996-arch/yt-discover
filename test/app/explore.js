@@ -21,7 +21,7 @@
   const formatsOf = v => FORMATS.filter(f => f.re.test(v.title || '')).map(f => f.q);
 
   // 새로 보여 줄 수 있는 영상: 고른 채널(관심·구독함·제외·이미 알아요)과 본 영상은 뺀다
-  const fresh = (state, v) => !!v && !!v.channelId && !D.markedChannel(state, v.channelId) && !(state.seen || {})[v.id];
+  const fresh = (state, v) => !!v && !!v.channelId && !D.markedChannel(state, v.channelId) && !(state.seen || {})[v.id] && !state.skipped?.[v.id]?.on && !state.later?.[v.id]?.on;
 
   // ---- ① 이 채널에서 유독 뜬 영상 ----
   const MIN_SAMPLE = 5, MAX_SAMPLE = 10;
@@ -214,5 +214,34 @@
     return { list, next, stopped };
   }
 
-  return { FORMATS, formatsOf, fresh, lift, liftTopics, findLift, pickFive, fiveStats, clues, moreFrom };
+  function fitsLength(v, range) {
+    if (!range) return true;
+    const seconds = D.seconds(v.duration);
+    if (!seconds) return false;
+    return (seconds <= 300 ? 'short' : seconds <= 900 ? 'medium' : seconds <= 1800 ? 'long' : 'extended') === range;
+  }
+
+  // 최근 여섯 편에서 같은 주제가 반복되면 다음 묶음에서 우선순위를 낮춘다.
+  function mixFeed(state, previous, groups) {
+    const used = new Set(previous.map(item => item.v.id));
+    const recent = previous.slice(-6);
+    const channels = new Set(recent.map(item => item.v.channelId));
+    const queue = [], result = [];
+    for (const item of D.mergeRoundRobin(groups)) {
+      if (!fresh(state, item.v) || used.has(item.v.id) || channels.has(item.v.channelId)) continue;
+      used.add(item.v.id);
+      channels.add(item.v.channelId);
+      queue.push(item);
+    }
+    while (queue.length) {
+      const topics = recent.slice(-6).map(item => item.topic).filter(Boolean);
+      const index = queue.findIndex(item => !topics.includes(item.topic));
+      const [item] = queue.splice(Math.max(0, index), 1);
+      recent.push(item);
+      result.push(item);
+    }
+    return result;
+  }
+
+  return { fitsLength, mixFeed, FORMATS, formatsOf, fresh, lift, liftTopics, findLift, pickFive, fiveStats, clues, moreFrom };
 });
