@@ -261,12 +261,12 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=25131b38fe1b"></script>
-<script src="app/discover.js?v=25131b38fe1b"></script>
-<script src="app/youtube-api.js?v=25131b38fe1b"></script>
-<script src="app/demo-client.js?v=25131b38fe1b"></script>
-<script src="app/taste.js?v=25131b38fe1b"></script>
-<script src="app/sync.js?v=25131b38fe1b"></script>
+<script src="app/analyze.js?v=da3d9c962a35"></script>
+<script src="app/discover.js?v=da3d9c962a35"></script>
+<script src="app/youtube-api.js?v=da3d9c962a35"></script>
+<script src="app/demo-client.js?v=da3d9c962a35"></script>
+<script src="app/taste.js?v=da3d9c962a35"></script>
+<script src="app/sync.js?v=da3d9c962a35"></script>
 <script>
 (() => {
   'use strict';
@@ -294,6 +294,7 @@
   if (state.pop.hideSeen == null) state.pop.hideSeen = true; // 예전 저장본에 없던 설정
   if (!state.seen) state.seen = {};
   if (!state.seenF) state.seenF = [];
+  if (!state.likedV) state.likedV = {}; // 👍 영상: { 영상 id: { on, at, title, f:[특징] } }
   if (!state.shownAt) state.shownAt = {};
   if (state.tasteOn == null) state.tasteOn = true;
   // 취향 모델: 관심·구독함·제외 카드와 본 영상 특징에서 그때그때 계산(저장하지 않음)
@@ -453,7 +454,7 @@
       if (demo && !state.seeds.length) state.seeds = [{ name: '예시 씨앗 1' }, { name: '예시 씨앗 2' }];
       if (!demo && !state.seeds.length) setStatus('씨앗(좋아하는 채널)이 없어 분야 검색으로만 찾습니다. 위 칸에 좋아하는 채널을 넣으면 출연·합방 채널도 찾습니다.');
       const r = await D.runDiscovery(client, state, {
-        ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, watched: new Map(h ? h.watched : []),
+        ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, extraRounds: 2, canSearchMore: () => quotaLeft() >= 1000, tasteQueries: state.tasteOn ? T.queries(taste(), 12) : [], exclude: append ? new Set((state.cards || []).map(c => c.id)) : undefined, watched: new Map(h ? h.watched : []),
         onProgress: t => { setStatus(t + '…'); showQuota(); },
       });
       state.seeds = r.seeds; Object.assign(state, r.stateUpdate);
@@ -583,7 +584,13 @@
     const bb = el('button', null, '👎 채널');
     bb.title = '이 채널의 영상을 인기 영상과 새 후보에서 뺍니다';
     bb.onclick = () => blockChannelFromVideo(v);
-    ch.append(lb, bb); a.dataset.ch = v.channelId;
+    const vb = el('button');
+    const showV = () => { const on = !!(state.likedV[v.id] && state.likedV[v.id].on); vb.className = on ? 'on-like' : ''; vb.textContent = on ? '✓ 영상' : '👍 영상'; };
+    vb.title = '채널은 담지 않고 이 영상만 좋아요합니다(비슷한 영상·채널을 찾는 데 씀)';
+    vb.onclick = () => { const on = !(state.likedV[v.id] && state.likedV[v.id].on);
+      state.likedV[v.id] = { on, at: Date.now(), title: v.title, f: T.videoFeatures(v).filter(f => !f.startsWith('ch:')) }; saveState(); showV(); };
+    showV();
+    ch.append(vb, lb, bb); a.dataset.ch = v.channelId;
     const rate = D.viewsPerHour(v, Date.now());
     const meta = ['조회수 ' + (v.views == null ? '비공개' : D.koCount(v.views) + '회'), D.timeAgo(v.publishedAt),
       '시간당 ' + D.koCount(Math.round(rate)) + '회'];
@@ -744,7 +751,7 @@
     $('notes').textContent = tab === 'new' ? (state.notes || []).join(' ') : '';
     if (!list.length && tab === 'new' && (state.cards || []).length) {
       grid.append(el('div', 'empty', '찾은 후보를 다 골랐습니다.'));
-      if (!busy) grid.append(moreButton('더 찾기 (+40개, 약 500~700단위)', () => run(true)));
+      if (!busy) grid.append(moreButton('더 찾기 (+40개, 약 500~1,500단위)', () => run(true)));
       return;
     }
     if (!list.length) {
@@ -754,7 +761,7 @@
     }
     list = sortCards(list.filter(Boolean));
     list.forEach(c => grid.append(card(c)));
-    if (tab === 'new' && !busy) grid.append(moreButton('더 찾기 (+40개, 약 500~700단위)', () => run(true)));
+    if (tab === 'new' && !busy) grid.append(moreButton('더 찾기 (+40개, 약 500~1,500단위)', () => run(true)));
   }
 
   // 정렬: 추천순은 찾은 순서(연결·인기 점수) 그대로
@@ -820,7 +827,7 @@
     try {
       const data = JSON.parse(text);
       if (!data || !Array.isArray(data.seeds)) throw new Error('백업 형식이 아닙니다.');
-      for (const k of ['seeds', 'liked', 'blocked', 'subscribed', 'shown', 'runCount', 'genreIndex', 'ratio']) if (k in data) state[k] = data[k];
+      for (const k of ['seeds', 'liked', 'blocked', 'subscribed', 'shown', 'runCount', 'genreIndex', 'sameIndex', 'ratio']) if (k in data) state[k] = data[k];
       saveState(); showRatio(); renderSeeds(); render(); $('settings').close(); setStatus('백업을 가져왔습니다.');
     } catch (err) { setStatus(err instanceof SyntaxError ? '백업 글이 잘렸거나 형식이 다릅니다.' : (err.message || String(err)), true); $('settings').close(); }
   }

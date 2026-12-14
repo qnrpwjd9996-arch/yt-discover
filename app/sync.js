@@ -5,9 +5,9 @@
   'use strict';
 
   const FILE = 'yt-discover-sync.json';
-  const VERSION = 1;
+  const VERSION = 2; // 2: 좋아요한 영상(likedV). 예전 앱이 이 항목을 지우지 않게 올림
   const LISTS = ['liked', 'subscribed', 'blocked'];
-  const MAX_SEEN = 5000, MAX_SEENF = 300, MAX_SHOWN = 1500;
+  const MAX_SEEN = 5000, MAX_SEENF = 300, MAX_SHOWN = 1500, MAX_LIKEDV = 500;
 
   const seedKey = s => String(s.name || s.title || '').toLowerCase().replace(/\s+/g, '');
   const pick = (o, keys) => { const r = {}; for (const k of keys) if (o && o[k] !== undefined) r[k] = o[k]; return r; };
@@ -32,7 +32,8 @@
   function payload(state) {
     const p = { v: VERSION, marksAt: Object.assign({}, state.marksAt), seedsAt: Object.assign({}, state.seedsAt),
       seeds: (state.seeds || []).map(s => pick(s, ['name', 'id', 'title'])), seen: Object.assign({}, state.seen), shownAt: Object.assign({}, state.shownAt),
-      seenF: (state.seenF || []).map(x => ({ id: x.id, f: x.f })) };
+      seenF: (state.seenF || []).map(x => ({ id: x.id, f: x.f })),
+      likedV: Object.fromEntries(Object.entries(state.likedV || {}).map(([id, x]) => [id, pick(x, ['on', 'at', 'title', 'f'])])) };
     for (const l of LISTS) {
       p[l] = {};
       for (const [id, m] of Object.entries(state[l] || {})) if (m && m.card) p[l][id] = slimMark(m);
@@ -91,6 +92,13 @@
     out.seen = latest('seen', MAX_SEEN); out.shownAt = latest('shownAt', MAX_SHOWN);
     const f = new Map();
     for (const p of [a, b]) for (const x of p.seenF || []) if (x && x.id) f.set(x.id, !f.has(x.id) || stable(x) > stable(f.get(x.id)) ? x : f.get(x.id));
+    // 좋아요한 영상: 영상마다 늦게 바꾼 쪽(취소는 on:false로 남음), 최근 것만
+    const lv = new Map();
+    for (const p of [a, b]) for (const [id, x] of Object.entries(p.likedV || {})) {
+      const y = lv.get(id);
+      if (x && (!y || (x.at || 0) > (y.at || 0) || ((x.at || 0) === (y.at || 0) && stable(x) > stable(y)))) lv.set(id, x);
+    }
+    out.likedV = Object.fromEntries([...lv.entries()].sort((x, y) => (y[1].at || 0) - (x[1].at || 0) || (x[0] < y[0] ? -1 : 1)).slice(0, MAX_LIKEDV));
     out.seenF = [...f.values()].sort((x, y) => (out.seen[x.id] || 0) - (out.seen[y.id] || 0) || (x.id < y.id ? -1 : 1)).slice(-MAX_SEENF);
     return out;
   }
@@ -103,7 +111,7 @@
     const order = new Map((state.seeds || []).map((s, i) => [seedKey(s), i]));
     const old = new Map((state.seeds || []).map(s => [seedKey(s), s]));
     const pos = s => order.has(seedKey(s)) ? order.get(seedKey(s)) : 1e6;
-    for (const k of ['marksAt', 'seedsAt', 'seen', 'seenF', 'shownAt'].concat(LISTS)) state[k] = merged[k];
+    for (const k of ['marksAt', 'seedsAt', 'seen', 'seenF', 'shownAt', 'likedV'].concat(LISTS)) state[k] = merged[k];
     state.seeds = merged.seeds.map(s => Object.assign({}, old.get(seedKey(s)), s)).sort((x, y) => pos(x) - pos(y));
   }
 

@@ -177,8 +177,9 @@
     function searchVideos(q, o) {
       const p = o || {};
       const day = String(p.publishedAfter || '').slice(0, 10);
-      return cached('sv:' + q + ':' + (p.videoDuration || '') + ':' + day, TTL.search, async () => {
-        const params = { part: 'snippet', type: 'video', q, order: 'viewCount', regionCode: 'KR', relevanceLanguage: 'ko', maxResults: 25 };
+      const order = p.order || 'viewCount'; // viewCount·relevance·date
+      return cached('sv:' + q + ':' + (p.videoDuration || '') + ':' + day + (order === 'viewCount' ? '' : ':' + order), TTL.search, async () => {
+        const params = { part: 'snippet', type: 'video', q, order, regionCode: 'KR', relevanceLanguage: 'ko', maxResults: 25 };
         if (p.publishedAfter) params.publishedAfter = p.publishedAfter;
         if (p.videoDuration) params.videoDuration = p.videoDuration;
         const body = await call('search', params, 100);
