@@ -261,12 +261,12 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=25131b38fe1b"></script>
-<script src="app/discover.js?v=25131b38fe1b"></script>
-<script src="app/youtube-api.js?v=25131b38fe1b"></script>
-<script src="app/demo-client.js?v=25131b38fe1b"></script>
-<script src="app/taste.js?v=25131b38fe1b"></script>
-<script src="app/sync.js?v=25131b38fe1b"></script>
+<script src="app/analyze.js?v=c09edb75b723"></script>
+<script src="app/discover.js?v=c09edb75b723"></script>
+<script src="app/youtube-api.js?v=c09edb75b723"></script>
+<script src="app/demo-client.js?v=c09edb75b723"></script>
+<script src="app/taste.js?v=c09edb75b723"></script>
+<script src="app/sync.js?v=c09edb75b723"></script>
 <script>
 (() => {
   'use strict';
@@ -453,7 +453,7 @@
       if (demo && !state.seeds.length) state.seeds = [{ name: '예시 씨앗 1' }, { name: '예시 씨앗 2' }];
       if (!demo && !state.seeds.length) setStatus('씨앗(좋아하는 채널)이 없어 분야 검색으로만 찾습니다. 위 칸에 좋아하는 채널을 넣으면 출연·합방 채널도 찾습니다.');
       const r = await D.runDiscovery(client, state, {
-        ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, watched: new Map(h ? h.watched : []),
+        ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, extraRounds: 2, canSearchMore: () => quotaLeft() >= 1000, watched: new Map(h ? h.watched : []),
         onProgress: t => { setStatus(t + '…'); showQuota(); },
       });
       state.seeds = r.seeds; Object.assign(state, r.stateUpdate);
@@ -744,7 +744,7 @@
     $('notes').textContent = tab === 'new' ? (state.notes || []).join(' ') : '';
     if (!list.length && tab === 'new' && (state.cards || []).length) {
       grid.append(el('div', 'empty', '찾은 후보를 다 골랐습니다.'));
-      if (!busy) grid.append(moreButton('더 찾기 (+40개, 약 500~700단위)', () => run(true)));
+      if (!busy) grid.append(moreButton('더 찾기 (+40개, 약 500~1,500단위)', () => run(true)));
       return;
     }
     if (!list.length) {
@@ -754,7 +754,7 @@
     }
     list = sortCards(list.filter(Boolean));
     list.forEach(c => grid.append(card(c)));
-    if (tab === 'new' && !busy) grid.append(moreButton('더 찾기 (+40개, 약 500~700단위)', () => run(true)));
+    if (tab === 'new' && !busy) grid.append(moreButton('더 찾기 (+40개, 약 500~1,500단위)', () => run(true)));
   }
 
   // 정렬: 추천순은 찾은 순서(연결·인기 점수) 그대로
@@ -820,7 +820,7 @@
     try {
       const data = JSON.parse(text);
       if (!data || !Array.isArray(data.seeds)) throw new Error('백업 형식이 아닙니다.');
-      for (const k of ['seeds', 'liked', 'blocked', 'subscribed', 'shown', 'runCount', 'genreIndex', 'ratio']) if (k in data) state[k] = data[k];
+      for (const k of ['seeds', 'liked', 'blocked', 'subscribed', 'shown', 'runCount', 'genreIndex', 'sameIndex', 'ratio']) if (k in data) state[k] = data[k];
       saveState(); showRatio(); renderSeeds(); render(); $('settings').close(); setStatus('백업을 가져왔습니다.');
     } catch (err) { setStatus(err instanceof SyntaxError ? '백업 글이 잘렸거나 형식이 다릅니다.' : (err.message || String(err)), true); $('settings').close(); }
   }

@@ -79,12 +79,14 @@
     const sameN = o.sameSearches == null ? 2 : o.sameSearches;
     const genreN = o.genreSearches == null ? 1 : o.genreSearches;
     const run = state.runCount || 0;
+    // sameIndex가 없는 예전 저장본은 찾기 횟수로 시작 위치를 정한다
+    const si = state.sameIndex != null ? state.sameIndex : run * sameN;
     const same = [];
-    for (let i = 0; i < sameN; i++) same.push(SAME_TOPICS[(run * sameN + i) % SAME_TOPICS.length]);
-    const fresh = NEW_INTERESTS.slice();
+    for (let i = 0; i < sameN; i++) same.push(SAME_TOPICS[(si + i) % SAME_TOPICS.length]);
+    const fresh = o.noInterests ? [] : NEW_INTERESTS.slice(); // 관심 검색은 하루 캐시라 같은 찾기 안에서 다시 해도 새 후보가 없다
     const gi = state.genreIndex || 0;
     for (let i = 0; i < genreN; i++) fresh.push({ q: GENRES[(gi + i) % GENRES.length], duration: 'medium', genre: true });
-    return { same, fresh, nextGenreIndex: (gi + genreN) % GENRES.length };
+    return { same, fresh, nextGenreIndex: (gi + genreN) % GENRES.length, nextSameIndex: (si + sameN) % SAME_TOPICS.length };
   }
 
   // 후보 모음: id → { id, pool, score, reasons[] }. 같은 채널이 여러 길에서 나오면 점수를 더한다.
@@ -245,63 +247,74 @@
       for (const id of ids) if (id !== s.id) pool.add(id, 'same', 3, seedTitle(s.id) + ' 추천 채널').seeds.add(s.id);
     }
 
-    // 4) 최근 30일 인기 영상 검색
-    const topics = pickTopics(state, o);
-    const after = new Date(o.now - 30 * DAY).toISOString();
-    for (const [list, kind] of [[topics.same, 'same'], [topics.fresh, 'fresh']]) {
-      for (const t of list) {
-        progress('검색 중: ' + t.q);
-        const vids = await client.searchVideos(t.q, { publishedAfter: after, videoDuration: t.duration });
-        vids.forEach((v, i) => pool.add(v.channelId, kind, Math.max(0.5, 2 - i * 0.08), (kind === 'same' ? '' : '새 분야 · ') + '「' + t.q + '」 인기 영상'));
-      }
-    }
-
     // 5) 빼기: 씨앗·본 채널·👎·이미 고른 채널·최근 3번 보여 줬는데 반응 없던 채널
     // 다른 기기에서 최근 3일 안에 후보로 나온 채널(이 기기에서 나온 것은 아래 찾기 횟수 규칙을 따른다)
     const elsewhere = id => !(state.shown || {})[id] && (state.shownAt || {})[id] > o.now - 3 * 86400000;
     const excluded = id => elsewhere(id) || seedIds.has(id) || watched.has(id) || (state.blocked || {})[id] || (state.liked || {})[id] ||
       (state.subscribed || {})[id] || ((state.shown || {})[id] || []).filter(r => run - r <= 3).length >= 1;
-    let cands = [...pool.map.values()].filter(c => !excluded(c.id));
-    const skippedWatched = [...pool.map.keys()].filter(id => watched.has(id)).length;
 
-    // 6) 채널 정보(50개씩 1단위) → 구독자·Topic·최소 규모 거르기. 상위 후보만.
-    cands.sort((a, b) => b.score - a.score);
-    const pre = cands.filter(c => c.pool === 'same').slice(0, o.count * 4).concat(cands.filter(c => c.pool === 'fresh').slice(0, o.count * 4));
-    progress('채널 정보 받는 중');
-    const infos = await client.channelsByIds(pre.map(c => c.id));
-    const infoById = new Map(infos.map(x => [x.id, x]));
-    let detailed = [];
-    for (const c of pre) {
-      const info = infoById.get(c.id);
-      if (!info || / - Topic$/.test(info.title)) continue;
-      if (!info.hiddenSubs && info.subs < o.minSubs) continue;
-      if (info.videoCount === 0) continue;
-      // 규모가 클수록 위로(같은 연결 점수면 큰 채널 먼저). 구독자 숨김은 중간값.
-      detailed.push(Object.assign(c, { info, score: c.score + 1.5 * (info.hiddenSubs ? 0.5 : popularity(info.subs)) }));
-    }
-    const tooSmall = pre.length - detailed.length;
-
-    // 7) 최근 영상 3개(채널당 1단위 + 영상 50개당 1단위), 90일 넘게 쉬면 뺌
-    const first = mix(detailed, o.ratio, Math.min(detailed.length, o.count * 2)).list;
-    progress('최근 영상 받는 중');
-    const recentIds = new Map();
-    for (const c of first) {
-      const items = await client.uploads(c.info.uploads, 3);
-      recentIds.set(c.id, items.map(x => x.videoId));
-    }
-    const vids = await client.videos([].concat(...recentIds.values()));
-    const vidById = new Map(vids.map(v => [v.id, v]));
+    // 4~7을 한 바퀴로 돌고, 거른 뒤 count에 못 미치면 다음 검색어로 최대 extraRounds 바퀴 더 돈다.
+    const after = new Date(o.now - 30 * DAY).toISOString();
+    const done = new Set(); // 채널 정보까지 받아 본 후보(다음 바퀴에서 다시 보지 않음)
     const cards = [];
-    let lowViews = 0;
-    for (const c of first) {
-      const recent = (recentIds.get(c.id) || []).map(id => vidById.get(id)).filter(Boolean);
-      if (!recent.length || o.now - recent[0].publishedAt > 90 * DAY) continue;
-      const med = medianViews(recent);
-      if (med < o.minViews) { lowViews++; continue; } // 구독자는 많아도 요즘 영상이 안 보이는 채널
-      const eng = engagement(c.info.hiddenSubs ? 0 : c.info.subs, recent);
-      cards.push({ id: c.id, pool: c.pool, score: c.score + eng * 2 + 2 * popularity(med), reasons: c.reasons.slice(0, 3), channel: c.info, videos: recent });
+    let tooSmall = 0, lowViews = 0, rounds = 0;
+    let rot = { runCount: state.runCount, genreIndex: state.genreIndex, sameIndex: state.sameIndex };
+    for (let round = 0; ; round++) {
+      // 4) 최근 30일 인기 영상 검색
+      const topics = pickTopics(rot, Object.assign({}, o, { noInterests: round > 0 }));
+      rot = { runCount: rot.runCount, genreIndex: topics.nextGenreIndex, sameIndex: topics.nextSameIndex };
+      rounds = round + 1;
+      for (const [list, kind] of [[topics.same, 'same'], [topics.fresh, 'fresh']]) {
+        for (const t of list) {
+          progress((round ? '후보 ' + cards.length + '개라 더 찾는 중: ' : '검색 중: ') + t.q);
+          const vids = await client.searchVideos(t.q, { publishedAfter: after, videoDuration: t.duration });
+          vids.forEach((v, i) => pool.add(v.channelId, kind, Math.max(0.5, 2 - i * 0.08), (kind === 'same' ? '' : '새 분야 · ') + '「' + t.q + '」 인기 영상'));
+        }
+      }
+      const need = o.count - cards.length;
+      const cands = [...pool.map.values()].filter(c => !done.has(c.id) && !excluded(c.id));
+
+      // 6) 채널 정보(50개씩 1단위) → 구독자·Topic·최소 규모 거르기. 상위 후보만.
+      cands.sort((a, b) => b.score - a.score);
+      const pre = cands.filter(c => c.pool === 'same').slice(0, need * 4).concat(cands.filter(c => c.pool === 'fresh').slice(0, need * 4));
+      pre.forEach(c => done.add(c.id));
+      progress('채널 정보 받는 중');
+      const infos = pre.length ? await client.channelsByIds(pre.map(c => c.id)) : [];
+      const infoById = new Map(infos.map(x => [x.id, x]));
+      const detailed = [];
+      for (const c of pre) {
+        const info = infoById.get(c.id);
+        if (!info || / - Topic$/.test(info.title)) continue;
+        if (!info.hiddenSubs && info.subs < o.minSubs) continue;
+        if (info.videoCount === 0) continue;
+        // 규모가 클수록 위로(같은 연결 점수면 큰 채널 먼저). 구독자 숨김은 중간값.
+        detailed.push(Object.assign(c, { info, score: c.score + 1.5 * (info.hiddenSubs ? 0.5 : popularity(info.subs)) }));
+      }
+      tooSmall += pre.length - detailed.length;
+
+      // 7) 최근 영상 3개(채널당 1단위 + 영상 50개당 1단위), 90일 넘게 쉬면 뺌
+      const first = mix(detailed, o.ratio, Math.min(detailed.length, need * 2)).list;
+      progress('최근 영상 받는 중');
+      const recentIds = new Map();
+      for (const c of first) {
+        const items = await client.uploads(c.info.uploads, 3);
+        recentIds.set(c.id, items.map(x => x.videoId));
+      }
+      const vids = first.length ? await client.videos([].concat(...recentIds.values())) : [];
+      const vidById = new Map(vids.map(v => [v.id, v]));
+      for (const c of first) {
+        const recent = (recentIds.get(c.id) || []).map(id => vidById.get(id)).filter(Boolean);
+        if (!recent.length || o.now - recent[0].publishedAt > 90 * DAY) continue;
+        const med = medianViews(recent);
+        if (med < o.minViews) { lowViews++; continue; } // 구독자는 많아도 요즘 영상이 안 보이는 채널
+        const eng = engagement(c.info.hiddenSubs ? 0 : c.info.subs, recent);
+        cards.push({ id: c.id, pool: c.pool, score: c.score + eng * 2 + 2 * popularity(med), reasons: c.reasons.slice(0, 3), channel: c.info, videos: recent });
+      }
+      if (cards.length >= o.count || round >= (o.extraRounds || 0) || (o.canSearchMore && !o.canSearchMore())) break;
     }
+    const skippedWatched = [...pool.map.keys()].filter(id => watched.has(id)).length;
     const mixed = mix(cards, o.ratio, o.count);
+    if (rounds > 1) notes.push('거른 뒤 후보가 모자라 검색을 ' + (rounds - 1) + '번 더 했습니다.');
     notes.push(...mixed.notes);
     if (tooSmall + lowViews) notes.push('구독자 ' + koCount(o.minSubs) + ' 미만이거나 최근 조회수가 적은 채널 ' + (tooSmall + lowViews) + '개는 뺐습니다.');
     if (skippedWatched) notes.push('이미 본 채널 ' + skippedWatched + '개는 뺐습니다.');
@@ -312,7 +325,7 @@
       cards: mixed.list,
       notes,
       seeds: seeds.filter(s => !s.auto),
-      stateUpdate: { runCount: run, genreIndex: topics.nextGenreIndex, shown },
+      stateUpdate: { runCount: run, genreIndex: rot.genreIndex, sameIndex: rot.sameIndex, shown },
     };
   }
 
