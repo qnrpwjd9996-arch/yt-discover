@@ -5,7 +5,7 @@
   'use strict';
 
   const FILE = 'yt-discover-sync.json';
-  const VERSION = 3; // 3: 취향 점수를 바꾸지 않는 이미 아는 채널(known)
+  const VERSION = 4; // 나중에 보기·넘긴 영상과 좋아요 카드
   const LISTS = ['liked', 'subscribed', 'blocked', 'known'];
   const MAX_SEEN = 5000, MAX_SEENF = 300, MAX_SHOWN = 1500, MAX_LIKEDV = 500;
 
@@ -51,12 +51,20 @@
   }
 
   /** 상태에서 맞출 것만 뽑기 */
+  function videoMarks(entries) {
+    return Object.fromEntries(Object.entries(entries || {}).map(([id, item]) => {
+      const mark = pick(item, ['on', 'at', 'title', 'f']);
+      if (item.video) mark.video = pick(item.video, ['id', 'channelId', 'channelTitle', 'title', 'thumb', 'views', 'publishedAt', 'duration', 'categoryId']);
+      return [id, mark];
+    }));
+  }
+
   function payload(state) {
     const p = { v: VERSION, marksAt: Object.assign({}, state.marksAt), seedsAt: Object.assign({}, state.seedsAt),
       seeds: (state.seeds || []).map(s => pick(s, ['name', 'id', 'title'])), seen: Object.assign({}, state.seen), shownAt: Object.assign({}, state.shownAt),
       searchUse: state.searchUse,
       seenF: (state.seenF || []).map(x => ({ id: x.id, f: x.f })),
-      likedV: Object.fromEntries(Object.entries(state.likedV || {}).map(([id, x]) => [id, pick(x, ['on', 'at', 'title', 'f'])])) };
+      likedV: videoMarks(state.likedV), later: videoMarks(state.later), skipped: videoMarks(state.skipped) };
     for (const l of LISTS) {
       p[l] = {};
       for (const [id, m] of Object.entries(state[l] || {})) if (m && m.card) p[l][id] = slimMark(m);
@@ -116,13 +124,18 @@
     out.seen = latest('seen', MAX_SEEN); out.shownAt = latest('shownAt', MAX_SHOWN);
     const f = new Map();
     for (const p of [a, b]) for (const x of p.seenF || []) if (x && x.id) f.set(x.id, !f.has(x.id) || stable(x) > stable(f.get(x.id)) ? x : f.get(x.id));
-    // 좋아요한 영상: 영상마다 늦게 바꾼 쪽(취소는 on:false로 남음), 최근 것만
-    const lv = new Map();
-    for (const p of [a, b]) for (const [id, x] of Object.entries(p.likedV || {})) {
-      const y = lv.get(id);
-      if (x && (!y || (x.at || 0) > (y.at || 0) || ((x.at || 0) === (y.at || 0) && stable(x) > stable(y)))) lv.set(id, x);
+    // 취소 정보도 보관해야 오래된 기기에서 선택이 되살아나지 않는다.
+    for (const key of ['likedV', 'later', 'skipped']) {
+      const marks = new Map();
+      for (const source of [a, b]) {
+        for (const [id, item] of Object.entries(source[key] || {})) {
+          const old = marks.get(id);
+          if (item && (!old || item.at > old.at || (item.at === old.at && stable(item) > stable(old)))) marks.set(id, item);
+        }
+      }
+      const sorted = [...marks].sort(([aId, x], [bId, y]) => y.at - x.at || aId.localeCompare(bId));
+      out[key] = Object.fromEntries(key === 'likedV' ? sorted.slice(0, MAX_LIKEDV) : sorted);
     }
-    out.likedV = Object.fromEntries([...lv.entries()].sort((x, y) => (y[1].at || 0) - (x[1].at || 0) || (x[0] < y[0] ? -1 : 1)).slice(0, MAX_LIKEDV));
     out.seenF = [...f.values()].sort((x, y) => (out.seen[x.id] || 0) - (out.seen[y.id] || 0) || (x.id < y.id ? -1 : 1)).slice(-MAX_SEENF);
     return out;
   }
@@ -135,7 +148,7 @@
     const order = new Map((state.seeds || []).map((s, i) => [seedKey(s), i]));
     const old = new Map((state.seeds || []).map(s => [seedKey(s), s]));
     const pos = s => order.has(seedKey(s)) ? order.get(seedKey(s)) : 1e6;
-    for (const k of ['marksAt', 'seedsAt', 'seen', 'seenF', 'shownAt', 'likedV', 'searchUse'].concat(LISTS)) state[k] = merged[k];
+    for (const k of ['marksAt', 'seedsAt', 'seen', 'seenF', 'shownAt', 'likedV', 'later', 'skipped', 'searchUse'].concat(LISTS)) state[k] = merged[k];
     state.seeds = merged.seeds.map(s => Object.assign({}, old.get(seedKey(s)), s)).sort((x, y) => pos(x) - pos(y));
   }
 
