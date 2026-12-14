@@ -261,12 +261,12 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=c09edb75b723"></script>
-<script src="app/discover.js?v=c09edb75b723"></script>
-<script src="app/youtube-api.js?v=c09edb75b723"></script>
-<script src="app/demo-client.js?v=c09edb75b723"></script>
-<script src="app/taste.js?v=c09edb75b723"></script>
-<script src="app/sync.js?v=c09edb75b723"></script>
+<script src="app/analyze.js?v=90cace88b406"></script>
+<script src="app/discover.js?v=90cace88b406"></script>
+<script src="app/youtube-api.js?v=90cace88b406"></script>
+<script src="app/demo-client.js?v=90cace88b406"></script>
+<script src="app/taste.js?v=90cace88b406"></script>
+<script src="app/sync.js?v=90cace88b406"></script>
 <script>
 (() => {
   'use strict';
@@ -453,7 +453,7 @@
       if (demo && !state.seeds.length) state.seeds = [{ name: '예시 씨앗 1' }, { name: '예시 씨앗 2' }];
       if (!demo && !state.seeds.length) setStatus('씨앗(좋아하는 채널)이 없어 분야 검색으로만 찾습니다. 위 칸에 좋아하는 채널을 넣으면 출연·합방 채널도 찾습니다.');
       const r = await D.runDiscovery(client, state, {
-        ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, extraRounds: 2, canSearchMore: () => quotaLeft() >= 1000, watched: new Map(h ? h.watched : []),
+        ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, extraRounds: 2, canSearchMore: () => quotaLeft() >= 1000, tasteQueries: state.tasteOn ? T.queries(taste(), 12) : [], watched: new Map(h ? h.watched : []),
         onProgress: t => { setStatus(t + '…'); showQuota(); },
       });
       state.seeds = r.seeds; Object.assign(state, r.stateUpdate);

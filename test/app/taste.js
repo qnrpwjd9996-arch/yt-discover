@@ -72,6 +72,15 @@
     return { w, df, signals, ready: signals >= READY };
   }
 
+  /**
+   * 채널 찾기 검색어: 좋아한 채널·본 영상 제목에 자주 나온 단어(점수 2 이상, 신호 2개 이상에 나옴).
+   * 👎 채널에 많이 나온 단어는 점수가 깎여 빠진다. 점수 높은 순으로 최대 n개.
+   */
+  function queries(model, n) {
+    return [...model.w.entries()].filter(([f, w]) => f.startsWith('kw:') && w >= 2 && (model.df.get(f) || 0) >= 2)
+      .sort((a, b) => b[1] - a[1]).slice(0, n == null ? 12 : n).map(([f]) => f.slice(3));
+  }
+
   /** 점수: 특징 점수 합을 특징 수의 제곱근으로 나눔(특징이 많은 후보만 유리하지 않게) */
   function score(model, feats) {
     if (!feats.length) return 0;
@@ -126,7 +135,7 @@
     return f;
   }
 
-  const api = { videoFeatures, cardFeatures, build, score, blend, reasons, label, keywords, READY, WEIGHTS: W };
+  const api = { videoFeatures, cardFeatures, build, score, blend, reasons, label, keywords, queries, READY, WEIGHTS: W };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.YTTaste = api;
 })(typeof self !== 'undefined' ? self : this);

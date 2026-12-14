@@ -74,19 +74,31 @@
   }
 
   // 같은 결 / 새 분야 검색어 고르기. state.genreIndex로 장르를 돌아가며 고른다.
+  // 검색 순서: 조회수 순만 쓰면 늘 같은 큰 채널이 위에 와서, 관련도·최신 순과 번갈아 쓴다.
+  const ORDERS = ['viewCount', 'relevance', 'date'];
+  const ORDER_WORD = { viewCount: '인기 영상', relevance: '관련 영상', date: '최신 영상' };
+
+  /**
+   * 이번 찾기의 검색어. 같은 결은 opts.tasteQueries(👍 채널에서 뽑은 단어)가 2개 이상이면 그것을,
+   * 아니면 기본 SAME_TOPICS를 돌아가며 쓴다. 검색어마다 순서를 돌려 같은 검색어도 바퀴마다 다른 순서로 찾는다.
+   */
   function pickTopics(state, opts) {
     const o = opts || {};
     const sameN = o.sameSearches == null ? 2 : o.sameSearches;
     const genreN = o.genreSearches == null ? 1 : o.genreSearches;
     const run = state.runCount || 0;
+    const taste = (o.tasteQueries || []).filter(Boolean);
+    const list = taste.length >= 2 ? taste.map(q => ({ q, duration: 'medium', taste: true })) : SAME_TOPICS;
     // sameIndex가 없는 예전 저장본은 찾기 횟수로 시작 위치를 정한다
     const si = state.sameIndex != null ? state.sameIndex : run * sameN;
+    const orderAt = (k, len) => ORDERS[Math.floor(k / len) % ORDERS.length]; // 목록을 한 바퀴 돌 때마다 다음 순서
     const same = [];
-    for (let i = 0; i < sameN; i++) same.push(SAME_TOPICS[(si + i) % SAME_TOPICS.length]);
-    const fresh = o.noInterests ? [] : NEW_INTERESTS.slice(); // 관심 검색은 하루 캐시라 같은 찾기 안에서 다시 해도 새 후보가 없다
+    for (let i = 0; i < sameN; i++) same.push(Object.assign({}, list[(si + i) % list.length], { order: orderAt(si + i, list.length) }));
+    // 관심 검색은 같은 찾기 안에서 다시 해도 새 후보가 없다(하루 캐시)
+    const fresh = o.noInterests ? [] : NEW_INTERESTS.map(t => Object.assign({}, t, { order: ORDERS[run % ORDERS.length] }));
     const gi = state.genreIndex || 0;
-    for (let i = 0; i < genreN; i++) fresh.push({ q: GENRES[(gi + i) % GENRES.length], duration: 'medium', genre: true });
-    return { same, fresh, nextGenreIndex: (gi + genreN) % GENRES.length, nextSameIndex: (si + sameN) % SAME_TOPICS.length };
+    for (let i = 0; i < genreN; i++) fresh.push({ q: GENRES[(gi + i) % GENRES.length], duration: 'medium', genre: true, order: orderAt(gi + i, GENRES.length) });
+    return { same, fresh, nextGenreIndex: gi + genreN, nextSameIndex: si + sameN };
   }
 
   // 후보 모음: id → { id, pool, score, reasons[] }. 같은 채널이 여러 길에서 나오면 점수를 더한다.
@@ -267,8 +279,9 @@
       for (const [list, kind] of [[topics.same, 'same'], [topics.fresh, 'fresh']]) {
         for (const t of list) {
           progress((round ? '후보 ' + cards.length + '개라 더 찾는 중: ' : '검색 중: ') + t.q);
-          const vids = await client.searchVideos(t.q, { publishedAfter: after, videoDuration: t.duration });
-          vids.forEach((v, i) => pool.add(v.channelId, kind, Math.max(0.5, 2 - i * 0.08), (kind === 'same' ? '' : '새 분야 · ') + '「' + t.q + '」 인기 영상'));
+          const vids = await client.searchVideos(t.q, { publishedAfter: after, videoDuration: t.duration, order: t.order });
+          const why = (kind === 'same' ? (t.taste ? '👍 채널 단어 · ' : '') : '새 분야 · ') + '「' + t.q + '」 ' + ORDER_WORD[t.order || 'viewCount'];
+          vids.forEach((v, i) => pool.add(v.channelId, kind, Math.max(0.5, 2 - i * 0.08), why));
         }
       }
       const need = o.count - cards.length;
@@ -359,6 +372,6 @@
     return h ? h + ':' + p(mi) + ':' + p(s) : mi + ':' + p(s);
   }
 
-  return { DEFAULT_SEEDS, SAME_TOPICS, NEW_INTERESTS, GENRES, extractChannelRefs, historyChannels, matchSeed,
+  return { DEFAULT_SEEDS, SAME_TOPICS, NEW_INTERESTS, GENRES, ORDERS, extractChannelRefs, historyChannels, matchSeed,
     pickTopics, mix, engagement, popularity, medianViews, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, viewsPerHour, arrangePopular, mergeRoundRobin, parseTopics, koCount, timeAgo, duration, normName };
 });
