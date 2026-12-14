@@ -163,13 +163,15 @@
     $('playerClose').onclick = stop;
     update();
     return {
-      bind(link, v) {
-        link.dataset.video = v.id;
-        link.addEventListener('click', event => {
-          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
-          event.preventDefault();
+      playButton(v) {
+        const button = action('', () => {
           if (queue.current?.id !== v.id || !player) start(v);
         });
+        button.type = 'button';
+        button.className = 'video-play';
+        button.dataset.video = v.id;
+        button.setAttribute('aria-label', v.title + ' 앱에서 재생');
+        return button;
       },
       button(v) {
         const b = action('', () => {
