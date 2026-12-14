@@ -7,7 +7,7 @@
     23: '코미디', 24: '엔터테인먼트', 25: '뉴스·정치', 26: '노하우·스타일', 27: '교육', 28: '과학기술' };
   const STOP = new Set(['영상', '오늘', '진짜', '그리고', '하는', '있는', '없는', '이번', '우리', '정말', '근데', '이거', '그냥', '대한', '하기',
     '모음', '공식', '최초', '역대', '라이브', '풀버전', 'shorts', 'short', 'the', 'and', 'for', 'with', 'official', 'video', 'live', 'full']);
-  const W = { liked: 1, subscribed: 1.5, blocked: -1.5, seen: 0.3 };
+  const W = { liked: 1, subscribed: 1.5, blocked: -1.5, likedV: 1, seen: 0.3 };
   const READY = 5; // 신호가 이만큼 모이면 순서에 반영
 
   function secondsOf(iso) {
@@ -68,6 +68,8 @@
     for (const [list, d] of [['liked', W.liked], ['subscribed', W.subscribed], ['blocked', W.blocked]]) {
       for (const m of Object.values(state[list] || {})) if (m && m.card) add(cardFeatures(m.card), d);
     }
+    // 👍 영상: 채널은 빼고 영상 특징(분야·길이·제목 단어)만. 취소한 것(on:false)은 남겨 두되 세지 않는다
+    for (const x of Object.values(state.likedV || {})) if (x && x.on && x.f) add(x.f.filter(f => !f.startsWith('ch:')), W.likedV);
     for (const s of state.seenF || []) if (s && s.f) add(s.f, W.seen);
     return { w, df, signals, ready: signals >= READY };
   }

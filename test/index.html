@@ -261,12 +261,12 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=ff3521f52670"></script>
-<script src="app/discover.js?v=ff3521f52670"></script>
-<script src="app/youtube-api.js?v=ff3521f52670"></script>
-<script src="app/demo-client.js?v=ff3521f52670"></script>
-<script src="app/taste.js?v=ff3521f52670"></script>
-<script src="app/sync.js?v=ff3521f52670"></script>
+<script src="app/analyze.js?v=da3d9c962a35"></script>
+<script src="app/discover.js?v=da3d9c962a35"></script>
+<script src="app/youtube-api.js?v=da3d9c962a35"></script>
+<script src="app/demo-client.js?v=da3d9c962a35"></script>
+<script src="app/taste.js?v=da3d9c962a35"></script>
+<script src="app/sync.js?v=da3d9c962a35"></script>
 <script>
 (() => {
   'use strict';
@@ -294,6 +294,7 @@
   if (state.pop.hideSeen == null) state.pop.hideSeen = true; // 예전 저장본에 없던 설정
   if (!state.seen) state.seen = {};
   if (!state.seenF) state.seenF = [];
+  if (!state.likedV) state.likedV = {}; // 👍 영상: { 영상 id: { on, at, title, f:[특징] } }
   if (!state.shownAt) state.shownAt = {};
   if (state.tasteOn == null) state.tasteOn = true;
   // 취향 모델: 관심·구독함·제외 카드와 본 영상 특징에서 그때그때 계산(저장하지 않음)
@@ -583,7 +584,13 @@
     const bb = el('button', null, '👎 채널');
     bb.title = '이 채널의 영상을 인기 영상과 새 후보에서 뺍니다';
     bb.onclick = () => blockChannelFromVideo(v);
-    ch.append(lb, bb); a.dataset.ch = v.channelId;
+    const vb = el('button');
+    const showV = () => { const on = !!(state.likedV[v.id] && state.likedV[v.id].on); vb.className = on ? 'on-like' : ''; vb.textContent = on ? '✓ 영상' : '👍 영상'; };
+    vb.title = '채널은 담지 않고 이 영상만 좋아요합니다(비슷한 영상·채널을 찾는 데 씀)';
+    vb.onclick = () => { const on = !(state.likedV[v.id] && state.likedV[v.id].on);
+      state.likedV[v.id] = { on, at: Date.now(), title: v.title, f: T.videoFeatures(v).filter(f => !f.startsWith('ch:')) }; saveState(); showV(); };
+    showV();
+    ch.append(vb, lb, bb); a.dataset.ch = v.channelId;
     const rate = D.viewsPerHour(v, Date.now());
     const meta = ['조회수 ' + (v.views == null ? '비공개' : D.koCount(v.views) + '회'), D.timeAgo(v.publishedAt),
       '시간당 ' + D.koCount(Math.round(rate)) + '회'];
