@@ -261,12 +261,12 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=b5db33b9c07f"></script>
-<script src="app/discover.js?v=b5db33b9c07f"></script>
-<script src="app/youtube-api.js?v=b5db33b9c07f"></script>
-<script src="app/demo-client.js?v=b5db33b9c07f"></script>
-<script src="app/taste.js?v=b5db33b9c07f"></script>
-<script src="app/sync.js?v=b5db33b9c07f"></script>
+<script src="app/analyze.js?v=25131b38fe1b"></script>
+<script src="app/discover.js?v=25131b38fe1b"></script>
+<script src="app/youtube-api.js?v=25131b38fe1b"></script>
+<script src="app/demo-client.js?v=25131b38fe1b"></script>
+<script src="app/taste.js?v=25131b38fe1b"></script>
+<script src="app/sync.js?v=25131b38fe1b"></script>
 <script>
 (() => {
   'use strict';
@@ -791,6 +791,7 @@
   $('syncNow').onclick = () => syncRun();
   $('syncOff').onclick = () => { localStorage.removeItem(K.sync); $('syncToken').value = ''; syncMsg = ''; syncErr = false; showSync(); };
   // 저장소가 유지되는지 사용자가 볼 수 있게: 여는 방식·처음 저장한 때·오래 보관 여부
+  const VER = (/[?&]v=([0-9a-f]+)/.exec((document.querySelector('script[src*="sync.js"]') || {}).src || '') || [])[1]; // 배포 때 붙는 꼬리표(시험용과 쓰는 주소가 같으면 같은 내용)
   async function showStorage() {
     const app = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
     let keep = false;
@@ -798,7 +799,7 @@
     const saved = localStorage.getItem(K.state) && state.since;
     $('storageInfo').textContent = '저장 상태: ' + (app ? '홈 화면 앱' : '브라우저 탭') + ' · ' +
       (saved ? new Date(state.since).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) + '부터 저장 중' : '저장된 기록 없음') +
-      ' · 오래 보관 ' + (keep ? '허용됨' : '허용 안 됨');
+      ' · 오래 보관 ' + (keep ? '허용됨' : '허용 안 됨') + (VER ? ' · 버전 ' + VER : '');
   }
   // 브라우저가 공간 정리로 지우지 않게 요청(지원하는 브라우저만). 개인정보 보호 탭은 이래도 닫으면 지워진다.
   async function askPersist() { try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (_) { /* 지원 안 함 */ } }
