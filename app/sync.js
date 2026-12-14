@@ -28,10 +28,33 @@
     } };
   }
 
+  // ---- 오늘 쓴 검색 횟수: { date(태평양 날짜), by:{기기 번호: 횟수}, full } ----
+  // 같은 API 키를 여러 기기가 나눠 쓰므로 기기별 횟수를 따로 두고 더한다. 하루가 지나면 새 날짜가 이긴다.
+  function mergeUse(a, b) {
+    if (!a || !b) return a || b;
+    if (a.date !== b.date) return a.date > b.date ? a : b;
+    const by = Object.assign({}, a.by);
+    for (const [d, n] of Object.entries(b.by || {})) by[d] = Math.max(by[d] || 0, n);
+    const out = { date: a.date, by };
+    if (a.full || b.full) out.full = true;
+    return out;
+  }
+  /** 이 기기에서 오늘 쓴 것(u: { date, searches, full })을 더한 모습 */
+  function addUse(use, device, u) {
+    if (!u.searches && !u.full) return use;
+    return mergeUse(use, Object.assign({ date: u.date, by: { [device]: u.searches } }, u.full ? { full: true } : {}));
+  }
+  /** 모든 기기가 그 날짜에 쓴 검색 횟수(max까지). YouTube가 다 썼다고 답했으면 max. */
+  function countUse(use, date, max) {
+    if (!use || use.date !== date) return 0;
+    return use.full ? max : Math.min(max, Object.values(use.by || {}).reduce((n, x) => n + x, 0));
+  }
+
   /** 상태에서 맞출 것만 뽑기 */
   function payload(state) {
     const p = { v: VERSION, marksAt: Object.assign({}, state.marksAt), seedsAt: Object.assign({}, state.seedsAt),
       seeds: (state.seeds || []).map(s => pick(s, ['name', 'id', 'title'])), seen: Object.assign({}, state.seen), shownAt: Object.assign({}, state.shownAt),
+      searchUse: state.searchUse,
       seenF: (state.seenF || []).map(x => ({ id: x.id, f: x.f })),
       likedV: Object.fromEntries(Object.entries(state.likedV || {}).map(([id, x]) => [id, pick(x, ['on', 'at', 'title', 'f'])])) };
     for (const l of LISTS) {
@@ -65,6 +88,7 @@
   /** 두 묶음을 합친다(순서를 바꿔도 결과가 같다). */
   function merge(a, b) {
     const out = { v: VERSION, marksAt: {}, seedsAt: {}, seeds: [], seen: {}, seenF: [], liked: {}, subscribed: {}, blocked: {}, known: {} };
+    out.searchUse = mergeUse(a.searchUse, b.searchUse);
     const ids = new Set();
     for (const p of [a, b]) { Object.keys(p.marksAt || {}).forEach(x => ids.add(x)); LISTS.forEach(l => Object.keys(p[l] || {}).forEach(x => ids.add(x))); }
     for (const id of ids) {
@@ -111,7 +135,7 @@
     const order = new Map((state.seeds || []).map((s, i) => [seedKey(s), i]));
     const old = new Map((state.seeds || []).map(s => [seedKey(s), s]));
     const pos = s => order.has(seedKey(s)) ? order.get(seedKey(s)) : 1e6;
-    for (const k of ['marksAt', 'seedsAt', 'seen', 'seenF', 'shownAt', 'likedV'].concat(LISTS)) state[k] = merged[k];
+    for (const k of ['marksAt', 'seedsAt', 'seen', 'seenF', 'shownAt', 'likedV', 'searchUse'].concat(LISTS)) state[k] = merged[k];
     state.seeds = merged.seeds.map(s => Object.assign({}, old.get(seedKey(s)), s)).sort((x, y) => pos(x) - pos(y));
   }
 
@@ -192,7 +216,7 @@
     return { changed, sent };
   }
 
-  const api = { FILE, payload, snapshot, touch, merge, same, apply, makeGist, syncOnce, SyncError };
+  const api = { FILE, addUse, countUse, payload, snapshot, touch, merge, same, apply, makeGist, syncOnce, SyncError };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.YTSync = api;
 })(typeof self !== 'undefined' ? self : this);

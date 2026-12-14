@@ -128,6 +128,12 @@
     return { same, fresh, nextGenreIndex: gi + genreN, nextSameIndex: si + sameN };
   }
 
+  // 후보가 모자랄 때 더 해도 되는 검색 수: 오늘 남은 횟수의 1/10, 최대 6회(남은 횟수가 적으면 기본 검색에 남겨 둔다)
+  const MAX_EXTRA = 6;
+  const extraSearches = left => Math.max(0, Math.min(MAX_EXTRA, Math.floor(left / 10)));
+  // 한도에 걸린 오류: 이때까지 모은 후보는 살린다
+  const isLimit = e => ['searchQuota', 'quotaExceeded', 'rateLimit'].includes(e && e.reason);
+
   // 후보 모음: id → { id, pool, score, reasons[] }. 같은 채널이 여러 길에서 나오면 점수를 더한다.
   function createPool() {
     const map = new Map();
@@ -225,8 +231,9 @@
    * state: { seeds:[{name,id,title}], liked:{id:meta}, blocked:{id:meta}, subscribed:{id:meta}, shown:{id:[run]},
    *          runCount, genreIndex }
    * opts: { ratio(0~1, 같은 결 비율), count, watched(Map id→횟수), now, minSubs(구독자 하한),
-   *         minViews(최근 영상 조회수 중앙값 하한, 기본 minSubs÷5), onProgress(text) }
-   * 반환: { cards, notes, seeds(갱신), stateUpdate }
+   *         minViews(최근 영상 조회수 중앙값 하한, 기본 minSubs÷5), onProgress(text),
+   *         extraRounds(더 찾는 바퀴 수), extraSearches(그때 더 해도 되는 검색 수, 없으면 제한 없음) }
+   * 반환: { cards, notes, seeds(갱신), stateUpdate, stopped(한도에 걸려 멈췄으면 안내 글) }
    */
   async function runDiscovery(client, state, opts) {
     const o = Object.assign({ ratio: 0.7, count: 20, now: Date.now(), minSubs: 50000, maxHandles: 40 }, opts || {});
@@ -237,11 +244,15 @@
     const notes = [];
 
     // 1) 씨앗 ID 정하기(없는 것만 검색)
-    const seeds = [];
+    const seeds = [], waiting = []; // waiting: 검색 한도 때문에 아직 찾지 못한 씨앗(지우지 않고 다음에 다시 찾는다)
+    let stopped = '';
     for (const s of state.seeds || []) {
       if (s.id) { seeds.push(s); continue; }
+      if (stopped) { waiting.push(s); continue; }
       progress('씨앗 찾는 중: ' + s.name);
-      const found = await client.searchChannel(s.name);
+      let found;
+      try { found = await client.searchChannel(s.name); }
+      catch (e) { if (!isLimit(e)) throw e; stopped = e.message; waiting.push(s); continue; }
       if (found) seeds.push(Object.assign({}, s, { id: found.id, title: found.title, thumb: found.thumb }));
       else notes.push('씨앗 「' + s.name + '」 채널을 찾지 못했습니다.');
     }
@@ -303,11 +314,12 @@
 
     const done = new Set(); // 채널 정보까지 받아 본 후보(다음 바퀴에서 다시 보지 않음)
     const cards = [];
-    let tooSmall = 0, lowViews = 0, rounds = 0;
+    let tooSmall = 0, lowViews = 0, rounds = 0, extra = o.extraSearches == null ? Infinity : o.extraSearches;
     let rot = { runCount: state.runCount, genreIndex: state.genreIndex, sameIndex: state.sameIndex };
-    for (let round = 0; ; round++) {
+    try { for (let round = 0; ; round++) {
       // 4) 최근 30일 인기 영상 검색
       const topics = pickTopics(rot, Object.assign({}, o, { noInterests: round > 0 }));
+      const prevRot = rot;
       rot = { runCount: rot.runCount, genreIndex: topics.nextGenreIndex, sameIndex: topics.nextSameIndex };
       rounds = round + 1;
       const requests = continuations.splice(0);
@@ -317,20 +329,26 @@
       const requested = new Set();
       for (const { t, kind } of requests) {
           const key = JSON.stringify([t.q, t.duration, t.order]);
-          if (round && requested.size >= 3) break;
+          if (stopped || (round && (requested.size >= 3 || extra <= 0))) break;
           if (requested.has(key)) continue;
           if (pages[key] === null) continue;
           requested.add(key);
-          if ((round || pages[key]) && o.canSearchMore && !o.canSearchMore()) break;
+          if (round) extra--;
           progress((round ? '후보 ' + cards.length + '개라 더 찾는 중: ' : '검색 중: ') + t.q);
           const params = { publishedAfter: after, videoDuration: t.duration, order: t.order };
           let vids;
-          if (client.searchVideoPage) {
-            const page = await client.searchVideoPage(t.q, { ...params, pageToken: pages[key] });
-            pages[key] = page.next;
-            vids = page.list;
-            if (page.next) continuations.push({ t, kind });
-          } else vids = await client.searchVideos(t.q, params);
+          try {
+            if (client.searchVideoPage) {
+              const page = await client.searchVideoPage(t.q, { ...params, pageToken: pages[key] });
+              pages[key] = page.next;
+              vids = page.list;
+              if (page.next) continuations.push({ t, kind });
+            } else vids = await client.searchVideos(t.q, params);
+          } catch (e) { // 검색만 막혔다: 씨앗 영상·추천 채널에서 모은 후보로 이어 간다
+            if (!isLimit(e)) throw e;
+            stopped = e.message; rot = prevRot; // 못 한 검색어는 다음 찾기에서 다시
+            break;
+          }
           const why = (kind === 'same' ? (t.taste ? '👍 채널 단어 · ' : '') : '새 분야 · ') + '「' + t.q + '」 ' + ORDER_WORD[t.order || 'viewCount'];
           vids.forEach((v, i) => pool.add(v.channelId, kind, Math.max(0.5, 2 - i * 0.08), why));
       }
@@ -373,8 +391,13 @@
         const eng = engagement(c.info.hiddenSubs ? 0 : c.info.subs, recent);
         cards.push({ id: c.id, pool: c.pool, score: c.score + eng * 2 + 2 * popularity(med), reasons: c.reasons.slice(0, 3), channel: c.info, videos: recent });
       }
-      if (cards.length >= o.count || round >= (o.extraRounds || 0) || (o.canSearchMore && !o.canSearchMore())) break;
+      if (stopped || cards.length >= o.count || round >= (o.extraRounds || 0)) break;
+      if (extra <= 0) { notes.push('오늘 남은 검색 횟수를 아끼려고 추가 검색을 줄였습니다.'); break; }
+    } } catch (e) { // 더 찾는 바퀴에서 채널 정보가 막히면 앞 바퀴까지 모은 후보를 준다
+      if (!isLimit(e) || !cards.length) throw e;
+      stopped = e.message;
     }
+    if (stopped && cards.length) notes.unshift(stopped + ' 그때까지 모은 후보만 보여 줍니다.');
     const skippedWatched = [...pool.map.keys()].filter(id => watched.has(id)).length;
     const mixed = mix(cards, o.ratio, o.count);
     if (rounds > 1) notes.push('거른 뒤 후보가 모자라 검색을 ' + (rounds - 1) + '번 더 했습니다.');
@@ -387,7 +410,8 @@
     return {
       cards: mixed.list,
       notes,
-      seeds: seeds.filter(s => !s.auto),
+      stopped,
+      seeds: seeds.filter(s => !s.auto).concat(waiting),
       stateUpdate: { searchDay: after, searchPages: pages, runCount: run, genreIndex: rot.genreIndex, sameIndex: rot.sameIndex, shown },
     };
   }
@@ -423,5 +447,5 @@
   }
 
   return { DEFAULT_SEEDS, SAME_TOPICS, NEW_INTERESTS, GENRES, ORDERS, extractChannelRefs, historyChannels, matchSeed,
-    markedChannel, subscriptionRows, pickTopics, mix, engagement, popularity, medianViews, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, viewsPerHour, arrangePopular, mergeRoundRobin, parseTopics, koCount, timeAgo, duration, normName };
+    markedChannel, subscriptionRows, pickTopics, mix, engagement, popularity, medianViews, extraSearches, isLimit, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, viewsPerHour, arrangePopular, mergeRoundRobin, parseTopics, koCount, timeAgo, duration, normName };
 });
