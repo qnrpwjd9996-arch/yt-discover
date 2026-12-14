@@ -23,18 +23,30 @@
           const vid = k + 'v' + i;
           const views = Math.round((subs || 50000) * (0.2 + ((n * 7 + i * 3) % 10) / 6));
           vids.set(vid, { id: vid, title: name + ' 최근 영상 ' + (i + 1) + ': 이 제목은 두 줄까지 보이고 길면 말줄임표로 줄어듭니다',
-            channelId: ch.id, thumb: '', publishedAt: now - (1 + i * 5 + n % 4) * DAY, duration: 'PT' + (6 + (n + i) % 30) + 'M' + (10 + i * 7) + 'S',
+            channelId: ch.id, channelTitle: name, thumb: '', publishedAt: now - (1 + i * 5 + n % 4) * DAY, duration: 'PT' + (6 + (n + i) % 30) + 'M' + (10 + i * 7) + 'S',
             views, likes: Math.round(views / 40), comments: (n + i) % 9 === 0 ? null : Math.round(views / 300) });
           return { videoId: vid, title: '', description: '' };
+        });
+        // 형식이 다른 지난 영상 8편(영상 발견 확인용). 채널 셋 중 하나는 한 편만 유독 떴다.
+        const FORMS = ['인터뷰', '다큐', '해설', '리뷰', '토크', '강의', '브이로그', '몰아보기'];
+        FORMS.forEach((form, i) => {
+          const vid = k + 'w' + i, views = Math.round((subs || 50000) * (0.1 + ((n + i) % 5) / 50) * (n % 3 === 0 && i === 2 ? 4 + n % 5 : 1));
+          vids.set(vid, { id: vid, title: name + ' ' + form + ' 모음 ' + (i + 1) + '편', channelId: ch.id, channelTitle: name, categoryId: pool === 'same' ? '17' : '15', thumb: '',
+            publishedAt: now - (12 + i * 4) * DAY, duration: 'PT' + (8 + i * 4) + 'M5S', views, likes: 10, comments: 5 });
+          list.push({ videoId: vid, title: '', description: '' });
         });
         uploads.set(ch.uploads, list);
       });
     }
     // 인기 영상 예시: 모든 채널 영상에 조회수를 크게, 일부는 쇼츠
-    const popVids = [...vids.values()].map((v, i) => Object.assign({}, v, {
+    const popVids = [...vids.values()].filter(v => !/w\d$/.test(v.id)).map((v, i) => Object.assign({}, v, {
       channelTitle: (channels.get(v.channelId) || {}).title || '', title: v.title.replace('최근 영상', '인기 영상') + (i % 5 === 0 ? ' #shorts' : ''),
       views: v.views * 8 + i * 1000, duration: i % 5 === 0 ? 'PT45S' : v.duration, publishedAt: now - (2 + (i * 7) % 150) * 3600e3 }));
     const seedUploads = [{ videoId: 's1', title: '합방', description: '출연 @demo0 @demo1 @demo0\n문의 demo@example.com' }];
+    const byPool = q => {
+      const fresh = /미스테리|강아지/.test(q) || !/(시사|역사|과학|축구|야구|팟캐스트)/.test(q);
+      return all.filter(c => c.pool === (fresh ? 'fresh' : 'same'));
+    };
     return {
       manualSearch: async (type, query) => {
         const q = query.trim().toLowerCase();
@@ -48,9 +60,22 @@
       uploads: async (pl, max) => (uploads.get(pl) || seedUploads).slice(0, max),
       channelByHandle: async h => channels.get(id(h)) || null,
       sections: async () => [id('demo2'), id('demo3')],
-      searchVideos: async (q) => {
-        const fresh = /미스테리|강아지/.test(q) || !/(시사|역사|과학|축구|야구|팟캐스트)/.test(q);
-        return all.filter(c => c.pool === (fresh ? 'fresh' : 'same')).map(c => ({ channelId: c.id }));
+      searchVideos: async q => byPool(q).map(c => ({ channelId: c.id })),
+      // 낱말이 모두 들어간 영상. 없거나 기간을 정한 검색(새 후보 찾기)이면 분야별 채널의 영상
+      searchVideoPage: async (q, p) => {
+        if (p && p.publishedBefore) { // 옛 영상 예시: 정한 기간 안에 올라온 영상 3편
+          const from = Date.parse(p.publishedAfter), to = Date.parse(p.publishedBefore), h = [...q].reduce((x, c) => x + c.charCodeAt(0), 0);
+          return { next: null, list: [0, 1, 2].map(i => {
+            const c = all[(h + i * 7) % all.length], vid = 'old' + h + from % 997 + i, views = 900 + (h * (i + 3)) % 60000;
+            vids.set(vid, { id: vid, title: q + ' 이야기 ' + (i + 1), channelId: c.id, channelTitle: c.title, categoryId: '27', thumb: '', publishedAt: from + (to - from) * (i + 1) / 4,
+              duration: 'PT' + (9 + i * 5) + 'M20S', views, likes: Math.round(views / (20 + i * 9)), comments: 12 });
+            return { videoId: vid, channelId: c.id };
+          }) };
+        }
+        const words = q.split(' ');
+        let hit = p && p.publishedAfter ? [] : [...vids.values()].filter(v => words.every(w => v.title.includes(w)));
+        if (!hit.length) hit = byPool(q).map((c, i) => vids.get(uploads.get(c.uploads)[3 + i % 8].videoId));
+        return { list: hit.slice(0, 25).map(v => ({ videoId: v.id, channelId: v.channelId })), next: null };
       },
       channelsByIds: async ids => ids.map(x => channels.get(x)).filter(Boolean),
       videos: async ids => ids.map(x => vids.get(x)).filter(Boolean),

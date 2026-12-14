@@ -1,5 +1,5 @@
 // YouTube Data API v3 호출(브라우저 전역 YTApi / Node module.exports).
-// 응답은 cache에 저장해 같은 것을 다시 부르지 않고, 쓴 할당량(단위)을 태평양 시간 날짜별로 센다.
+// 응답은 cache에 저장해 같은 것을 다시 부르지 않고, 쓴 양(검색 횟수, 그 밖의 단위)을 태평양 시간 날짜별로 센다.
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -10,7 +10,8 @@
   const BASE = 'https://www.googleapis.com/youtube/v3/';
   const DAY = 86400000;
   const TTL = { channel: 7 * DAY, handle: 7 * DAY, sections: 7 * DAY, searchChannel: 30 * DAY, uploads: DAY, video: DAY, search: DAY, popular: 30 * 60e3 };
-  const DAILY_QUOTA = 10000;
+  // 2026-06-01부터 검색(search.list)은 하루 100회로 따로 세고 1만 단위에서 빠지지 않는다. 나머지 요청은 하루 1만 단위(1회 1단위).
+  const DAILY_QUOTA = 10000, DAILY_SEARCHES = 100;
 
   // 할당량은 태평양 시간 자정에 초기화된다.
   function pacificDate(ms) {
@@ -18,17 +19,33 @@
       .format(new Date(ms));
   }
 
+  /** 저장된 사용량에서 오늘 것: { date, used(검색을 뺀 단위), searches(검색 횟수), full(YouTube가 검색 한도를 다 썼다고 답함) } */
+  function usageToday(u, ms) {
+    const date = pacificDate(ms);
+    if (!u || u.date !== date) return { date, used: 0, searches: 0, full: false };
+    // 예전 저장본은 검색 1회를 100단위로 더해 두었다
+    if (u.searches == null) return { date, used: u.used % 100, searches: Math.min(DAILY_SEARCHES, Math.floor(u.used / 100)), full: false };
+    return { date, used: u.used, searches: u.searches, full: !!u.full };
+  }
+
   class ApiError extends Error {
     constructor(message, reason, status) { super(message); this.reason = reason; this.status = status; }
   }
 
-  function explain(status, body) {
+  function explain(status, body, path) {
     const err = (body && body.error) || {};
     // 새 형식(details[].reason, 예: API_KEY_HTTP_REFERRER_BLOCKED)이 옛 형식(errors[].reason, 예: forbidden)보다 자세하다.
     const detail = (err.details || []).map(d => d && d.reason).filter(Boolean)[0] || '';
     const reason = detail || (err.errors && err.errors[0] && err.errors[0].reason) || '';
     const msg = String(err.message || '');
-    if (/quota/i.test(reason)) return new ApiError('오늘 쓸 수 있는 YouTube API 할당량을 다 썼습니다. 한국 시간 오후 5시(여름에는 4시)에 다시 채워집니다.', 'quotaExceeded', status);
+    if (status === 429 || /quota|rate_?limit|limitExceeded/i.test(reason)) {
+      const about = msg + ' ' + JSON.stringify((err.details || []).map(d => d && d.metadata));
+      const daily = /per ?day|\/d\//i.test(about) || /quotaExceeded|dailyLimit/i.test(reason);
+      const reset = ' 한국 시간 오후 5시(여름에는 4시)에 다시 채워집니다.';
+      if (!daily) return new ApiError('짧은 시간에 요청이 몰려 YouTube가 잠시 막았습니다. 1분쯤 뒤에 다시 해 주세요.', 'rateLimit', status);
+      if (path === 'search') return new ApiError('오늘 쓸 수 있는 YouTube 검색 ' + DAILY_SEARCHES + '회를 다 썼습니다.' + reset, 'searchQuota', status);
+      return new ApiError('오늘 쓸 수 있는 YouTube API 할당량을 다 썼습니다.' + reset, 'quotaExceeded', status);
+    }
     if (/API_KEY_INVALID|keyInvalid/i.test(reason) || /API key not valid/i.test(msg)) return new ApiError('API 키가 올바르지 않습니다. 복사한 키를 다시 확인해 주세요.', 'keyInvalid', status);
     if (/accessNotConfigured|SERVICE_DISABLED/i.test(reason) || /has not been used|is disabled/i.test(msg)) return new ApiError('이 키의 Google Cloud 프로젝트에서 「YouTube Data API v3」를 사용 설정해 주세요.', 'accessNotConfigured', status);
     if (/REFERRER_BLOCKED/i.test(reason) || (!detail && /referer .*blocked/i.test(msg))) return new ApiError('키의 웹사이트 제한에 이 주소가 없습니다. 설정 창에 나온 주소를 키의 「웹사이트 제한사항」에 넣어 주세요. 방금 바꿨다면 5분쯤 뒤에 다시 해 보세요.', 'referrerBlocked', status);
@@ -61,7 +78,7 @@
   }
 
   /**
-   * opts: { key, fetch, cache:{get(k)→Promise<{v,t}|undefined>, set(k,{v,t})→Promise}, usage:{get()→{date,used}, set(u)}, now() }
+   * opts: { key, fetch, cache:{get(k)→Promise<{v,t}|undefined>, set(k,{v,t})→Promise}, usage:{get()→{date,used,searches,full}, set(u)}, now() }
    */
   function makeClient(opts) {
     const key = String(opts.key || '').trim();
@@ -71,21 +88,24 @@
     const now = opts.now || (() => Date.now());
     if (!key) throw new ApiError('API 키를 먼저 넣어 주세요.', 'noKey', 0);
 
-    function spend(units) {
-      const today = pacificDate(now());
-      const u = usage.get();
-      const used = (u && u.date === today ? u.used : 0) + units;
-      usage.set({ date: today, used });
+    function spend(path) {
+      const u = usageToday(usage.get(), now());
+      if (path === 'search') u.searches++; else u.used++;
+      usage.set(u);
     }
 
-    async function call(path, params, units) {
+    async function call(path, params) {
       const q = new URLSearchParams(Object.assign({}, params, { key }));
-      spend(units); // 실패한 요청도 할당량을 쓴다
+      spend(path); // 실패한 요청도 할당량을 쓴다
       // 키의 웹사이트 제한은 경로(/yt-discover/*)까지 본다. 브라우저 기본값은 사이트 이름만 보내므로 전체 주소를 보낸다.
       const res = await fetchFn(BASE + path + '?' + q.toString(), { referrerPolicy: 'no-referrer-when-downgrade' });
       let body = null;
       try { body = await res.json(); } catch (_) { body = null; }
-      if (!res.ok) { const e = explain(res.status, body); e.raw = body; e.path = path; throw e; } // raw: 원인 짚기용 원문(키는 들어 있지 않음)
+      if (!res.ok) {
+        const e = explain(res.status, body, path); e.raw = body; e.path = path;
+        if (e.reason === 'searchQuota') usage.set(Object.assign(usageToday(usage.get(), now()), { full: true }));
+        throw e;
+      } // raw: 원인 짚기용 원문(키는 들어 있지 않음)
       return body || {};
     }
 
@@ -106,7 +126,7 @@
       }
       for (let i = 0; i < need.length; i += 50) {
         const part = need.slice(i, i + 50);
-        const body = await call('channels', { part: 'snippet,statistics,contentDetails', id: part.join(','), maxResults: 50 }, 1);
+        const body = await call('channels', { part: 'snippet,statistics,contentDetails', id: part.join(','), maxResults: 50 });
         const got = new Map((body.items || []).map(it => [it.id, normChannel(it)]));
         for (const id of part) { const v = got.get(id) || null; await cache.set('c:' + id, { v, t: now() }); if (v) out.set(id, v); }
       }
@@ -116,7 +136,7 @@
     function channelByHandle(handle) {
       const h = String(handle).replace(/^@/, '').toLowerCase();
       return cached('h:' + h, TTL.handle, async () => {
-        const body = await call('channels', { part: 'snippet,statistics,contentDetails', forHandle: '@' + h }, 1);
+        const body = await call('channels', { part: 'snippet,statistics,contentDetails', forHandle: '@' + h });
         const it = (body.items || [])[0];
         if (!it) return null;
         const v = normChannel(it);
@@ -133,7 +153,7 @@
         return channel ? [{ channel }] : [];
       }
       const ids = await cached('manual:' + type + ':' + q.toLowerCase(), TTL.search, async () => {
-        const body = await call('search', { part: 'snippet', type, q, maxResults: 20, order: 'relevance', relevanceLanguage: 'ko' }, 100);
+        const body = await call('search', { part: 'snippet', type, q, maxResults: 20, order: 'relevance', relevanceLanguage: 'ko' });
         return (body.items || []).map(item => item.id && item.id[type + 'Id']).filter(Boolean);
       });
       if (type === 'channel') return (await channelsByIds(ids)).map(channel => ({ channel }));
@@ -145,7 +165,7 @@
 
     function searchChannel(name) {
       return cached('sc:' + name.trim().toLowerCase(), TTL.searchChannel, async () => {
-        const body = await call('search', { part: 'snippet', type: 'channel', q: name, maxResults: 1, regionCode: 'KR', relevanceLanguage: 'ko' }, 100);
+        const body = await call('search', { part: 'snippet', type: 'channel', q: name, maxResults: 1, regionCode: 'KR', relevanceLanguage: 'ko' });
         const it = (body.items || [])[0];
         return it ? { id: it.snippet.channelId || (it.id && it.id.channelId), title: it.snippet.channelTitle || it.snippet.title, thumb: thumbOf(it.snippet) } : null;
       });
@@ -154,7 +174,7 @@
     function uploads(playlistId, max) {
       return cached('u:' + playlistId + ':' + max, TTL.uploads, async () => {
         try {
-          const body = await call('playlistItems', { part: 'snippet', playlistId, maxResults: max }, 1);
+          const body = await call('playlistItems', { part: 'snippet', playlistId, maxResults: max });
           return (body.items || []).map(it => ({
             videoId: it.snippet && it.snippet.resourceId && it.snippet.resourceId.videoId,
             title: (it.snippet && it.snippet.title) || '', description: (it.snippet && it.snippet.description) || '',
@@ -167,25 +187,29 @@
       });
     }
 
-    async function videos(ids) {
+    // 저장된 응답이면 measuredAt(실제로 잰 시각)으로 알 수 있다. o.fresh면 저장된 것을 쓰지 않고 새로 받는다.
+    async function videos(ids, o) {
       const uniq = [...new Set(ids.filter(Boolean))];
       const out = new Map(), need = [];
       for (const id of uniq) {
         const hit = await cache.get('v:' + id);
-        if (hit && now() - hit.t < TTL.video) { if (hit.v) out.set(id, hit.v); } else need.push(id);
+        if (!(o && o.fresh) && hit && now() - hit.t < TTL.video) { if (hit.v) out.set(id, Object.assign({}, hit.v, { measuredAt: hit.t })); } else need.push(id);
       }
       for (let i = 0; i < need.length; i += 50) {
         const part = need.slice(i, i + 50);
-        const body = await call('videos', { part: 'snippet,statistics,contentDetails', id: part.join(','), maxResults: 50 }, 1);
+        const body = await call('videos', { part: 'snippet,statistics,contentDetails', id: part.join(','), maxResults: 50 });
         const got = new Map((body.items || []).map(it => [it.id, normVideo(it)]));
-        for (const id of part) { const v = got.get(id) || null; await cache.set('v:' + id, { v, t: now() }); if (v) out.set(id, v); }
+        for (const id of part) {
+          const v = got.get(id) || null, t = now();
+          await cache.set('v:' + id, { v, t }); if (v) out.set(id, Object.assign({}, v, { measuredAt: t }));
+        }
       }
       return uniq.map(id => out.get(id)).filter(Boolean);
     }
 
     function sections(channelId) {
       return cached('s:' + channelId, TTL.sections, async () => {
-        const body = await call('channelSections', { part: 'contentDetails', channelId }, 1);
+        const body = await call('channelSections', { part: 'contentDetails', channelId });
         const ids = [];
         for (const it of body.items || []) for (const c of (it.contentDetails && it.contentDetails.channels) || []) ids.push(c);
         return [...new Set(ids)];
@@ -196,12 +220,13 @@
       const p = o || {};
       const day = String(p.publishedAfter || '').slice(0, 10);
       const order = p.order || 'viewCount'; // viewCount·relevance·date
-      return cached('svp:' + (p.pageToken || '') + ':' + q + ':' + (p.videoDuration || '') + ':' + day + (order === 'viewCount' ? '' : ':' + order), TTL.search, async () => {
+      return cached('svp:' + (p.pageToken || '') + ':' + q + ':' + (p.videoDuration || '') + ':' + day + (order === 'viewCount' ? '' : ':' + order) + (p.publishedBefore ? ':~' + p.publishedBefore.slice(0, 10) : ''), TTL.search, async () => {
         const params = { part: 'snippet', type: 'video', q, order, regionCode: 'KR', relevanceLanguage: 'ko', maxResults: 25 };
         if (p.publishedAfter) params.publishedAfter = p.publishedAfter;
+        if (p.publishedBefore) params.publishedBefore = p.publishedBefore;
         if (p.pageToken) params.pageToken = p.pageToken;
         if (p.videoDuration) params.videoDuration = p.videoDuration;
-        const body = await call('search', params, 100);
+        const body = await call('search', params);
         const list = (body.items || []).map(it => ({ videoId: it.id && it.id.videoId, channelId: it.snippet.channelId, channelTitle: it.snippet.channelTitle }))
           .filter(x => x.channelId);
         return { list, next: body.nextPageToken || null };
@@ -210,7 +235,7 @@
 
     // 인기 영상을 쪽(page) 단위로 받는다. 쪽마다 30분 저장, 다음 쪽 표(nextPageToken)도 함께 저장.
     //  chart: YouTube 한국 인기 차트(쪽당 1단위, 최대 4쪽 200개). 분야가 차트를 지원하지 않으면 빈 목록.
-    //  hours: 최근 N시간 안에 올라온 영상 중 조회수 순(검색 쪽당 100단위 + 영상 정보 1단위). 조회수는 새로 받는다.
+    //  hours: 최근 N시간 안에 올라온 영상 중 조회수 순(쪽마다 검색 1회 + 영상 정보 1단위). 조회수는 새로 받는다.
     //  q: 검색어(내 분야). 검색 방식에서만 쓴다.
     async function popularPage(mode, categoryId, page, q) {
       const k = 'pop:' + mode + ':' + (categoryId || '') + ':' + (q || '') + ':' + page;
@@ -224,7 +249,7 @@
         if (categoryId) params.videoCategoryId = categoryId;
         if (token) params.pageToken = token;
         try {
-          const body = await call('videos', params, 1);
+          const body = await call('videos', params);
           v = { list: (body.items || []).map(normVideo), next: body.nextPageToken || '' };
         } catch (e) {
           if (e.status === 400 || e.status === 404) v = { list: [], next: '' }; // 한국에서 차트가 없는 분야
@@ -236,11 +261,11 @@
         if (categoryId) params.videoCategoryId = categoryId;
         if (q) params.q = q;
         if (token) params.pageToken = token;
-        const body = await call('search', params, 100);
+        const body = await call('search', params);
         const ids = (body.items || []).map(it => it.id && it.id.videoId).filter(Boolean);
         let list = [];
         if (ids.length) {
-          const vb = await call('videos', { part: 'snippet,statistics,contentDetails', id: ids.join(','), maxResults: 50 }, 1);
+          const vb = await call('videos', { part: 'snippet,statistics,contentDetails', id: ids.join(','), maxResults: 50 });
           const got = new Map((vb.items || []).map(it => [it.id, normVideo(it)]));
           list = ids.map(id => got.get(id)).filter(Boolean);
         }
@@ -262,9 +287,10 @@
     const popular = async categoryId => (await popularList('chart', categoryId, 1)).list;
     const recentPopular = async (hours, categoryId) => (await popularList(hours, categoryId, 1)).list;
 
-    function usedToday() { const u = usage.get(); return u && u.date === pacificDate(now()) ? u.used : 0; }
+    const usedToday = () => usageToday(usage.get(), now()).used;
+    const searchesToday = () => usageToday(usage.get(), now()).searches;
 
-    return { searchVideoPage, channelsByIds, channelByHandle, manualSearch, searchChannel, uploads, videos, sections, searchVideos: async (q, o) => (await searchVideoPage(q, o)).list, popular, recentPopular, popularList, usedToday };
+    return { searchVideoPage, channelsByIds, channelByHandle, manualSearch, searchChannel, uploads, videos, sections, searchVideos: async (q, o) => (await searchVideoPage(q, o)).list, popular, recentPopular, popularList, usedToday, searchesToday };
   }
 
   function memoryCache() {
@@ -273,5 +299,5 @@
   }
   function memoryUsage() { let u = null; return { get: () => u, set: v => { u = v; } }; }
 
-  return { makeClient, ApiError, pacificDate, memoryCache, memoryUsage, DAILY_QUOTA, normChannel, normVideo };
+  return { makeClient, ApiError, pacificDate, memoryCache, memoryUsage, usageToday, DAILY_QUOTA, DAILY_SEARCHES, normChannel, normVideo };
 });

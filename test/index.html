@@ -51,8 +51,9 @@
   .sortbar[hidden], .sortbar [hidden] { display: none; }
   .sortbar input[type=text] { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 4px 8px; font-size: 12px; width: 230px; }
   .pv .vc { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .pv .vc > a { flex: 1 1 90px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (max-width: 700px) { .pv .vc > a { flex-basis: 100%; } } /* 폰: 이름 아래 한 줄에 두 버튼 */
+  .pv .vn { flex: 1 1 100%; min-width: 0; display: flex; gap: 6px; } /* 채널명·구독자 수 한 줄, 버튼은 아래 줄 */
+  .pv .vn > a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pv .subs { flex: none; white-space: nowrap; }
   .pv .vc button { padding: 1px 7px; font-size: 11px; background: var(--chip); flex: none; }
   .pv .vc button.on-like { background: var(--ok); color: #fff; }
   .sortbar label { display: inline-flex; gap: 4px; align-items: center; }
@@ -67,6 +68,10 @@
   .why span.taste { color: var(--ok); }
   .tasteToggle small { color: var(--sub); }
   .pv .rank { position: absolute; left: 5px; top: 5px; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; font-weight: bold; padding: 1px 6px; border-radius: 4px; }
+  .lift { position: absolute; right: 5px; top: 5px; background: var(--accent); color: #fff; font-size: 12px; font-weight: bold; padding: 1px 6px; border-radius: 4px; }
+  .pick { display: block; width: fit-content; max-width: 100%; font-size: 12px; background: var(--chip); color: var(--sub); border-radius: 4px; padding: 1px 7px; margin-top: 4px; }
+  .vids .v > button { padding: 1px 7px; font-size: 11px; margin-top: 4px; }
+  .clues { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
   .pv .vc { color: var(--sub); font-size: 12px; margin-top: 2px; }
   .pv .vc a:hover { text-decoration: underline; }
   .sortbar select { background: var(--chip); color: var(--ink); border: 0; border-radius: 8px; padding: 4px 8px; font-size: 12px; }
@@ -158,6 +163,7 @@
   <div class="tabs">
     <button data-tab="new" class="on">새 후보</button>
     <button data-tab="popular">인기 영상</button>
+    <button data-tab="explore">영상 발견</button>
     <button data-tab="search">검색</button>
     <button data-tab="liked">관심·구독함</button>
     <button data-tab="blocked">제외·이미 알아요</button>
@@ -180,12 +186,18 @@
       <option value="100000">구독자 10만</option><option value="500000">구독자 50만</option><option value="1000000">구독자 100만</option>
     </select>
   </div>
+  <div class="sortbar" id="exploreBar" hidden>
+    <button data-mode="five">오늘의 5편</button>
+    <button data-mode="lift" title="같은 채널의 비슷한 시기 영상보다 조회수가 3배 이상인 영상">유독 뜬 영상</button>
+    <button data-mode="gems" title="올린 지 1년이 넘은 영상에서 다섯 편. 발견한 영상의 조회수를 1주 간격으로 재어 꾸준히 느는 것을 먼저 보여 줍니다">묻힌 명작</button>
+    <button data-mode="more" title="영상 카드의 「🔎 더 찾기」로 찾은 영상">더 찾기 결과</button>
+  </div>
   <div class="sortbar" id="popBar" hidden>
     <button data-period="chart" title="YouTube 한국 인기 차트(1단위)">실시간 인기</button>
-    <button data-period="24" title="최근 24시간에 올라온 영상 중 조회수 순(약 100단위)">24시간</button>
-    <button data-period="168" title="최근 7일에 올라온 영상 중 조회수 순(약 100단위)">7일</button>
+    <button data-period="24" title="최근 24시간에 올라온 영상 중 조회수 순(검색 1회)">24시간</button>
+    <button data-period="168" title="최근 7일에 올라온 영상 중 조회수 순(검색 1회)">7일</button>
     <select id="popCat" title="분야"></select>
-    <input type="text" id="myTopics" hidden placeholder="내 분야: 축구, 역사, 미스테리 (쉼표로)" title="키워드마다 최근 인기 영상을 찾아 섞습니다(키워드당 약 100단위)">
+    <input type="text" id="myTopics" hidden placeholder="내 분야: 축구, 역사, 미스테리 (쉼표로)" title="키워드마다 최근 인기 영상을 찾아 섞습니다(키워드마다 검색 1회)">
     <label><input type="checkbox" id="noShorts"> 쇼츠 빼기</label>
     <label title="이 앱에서 눌러 본 영상"><input type="checkbox" id="hideSeen"> 본 영상 빼기</label>
     <label class="tasteToggle" title="기본 순서에서 👍 관심·구독함·👎 제외·눌러 본 영상으로 순서를 바꿉니다(10개 중 3개는 원래 순서)"><input type="checkbox"> 취향 반영 <small></small></label>
@@ -209,10 +221,20 @@
 </main>
 <div id="undo" role="status" hidden></div>
 
+<dialog id="moreDlg" aria-labelledby="moreHead">
+  <h2 id="moreHead">이 영상에서 더 찾기</h2>
+  <p class="hint" id="moreSrc"></p>
+  <div id="moreTopics"><b>주제</b><div class="clues"></div></div>
+  <div id="moreFormats"><b>형식</b><div class="clues"></div></div>
+  <form id="moreForm"><input type="text" id="moreText" aria-label="직접 넣는 검색어" placeholder="직접 넣기: 축구 전술"></form>
+  <p class="hint" id="moreMsg" role="status"></p>
+  <div class="row"><button type="button" id="moreClose">닫기</button></div>
+</dialog>
+
 <dialog id="settings">
   <h2>YouTube API 키</h2>
   <p class="hint">구독자·조회수·댓글 수와 섬네일, 검색 결과는 YouTube가 공식으로 주는 통로(YouTube Data API)로 받습니다.
-    이 통로는 누가 얼마나 쓰는지 세기 위해 키가 필요합니다. 무료이고 결제 정보는 필요 없습니다. 하루 10,000단위(이 화면으로 약 10번 찾기)까지 씁니다.</p>
+    이 통로는 누가 얼마나 쓰는지 세기 위해 키가 필요합니다. 무료이고 결제 정보는 필요 없습니다. 하루 검색 100회(이 화면으로 약 10번 찾기)까지 쓰고, 같은 키를 쓰는 기기는 합쳐서 셉니다.</p>
   <ol>
     <li><code>console.cloud.google.com</code> 접속 → 위쪽 프로젝트 선택 → <b>새 프로젝트</b> (이름 아무거나)</li>
     <li>왼쪽 메뉴 <b>API 및 서비스 → 라이브러리</b> → 「YouTube Data API v3」 검색 → <b>사용</b></li>
@@ -268,18 +290,20 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=6042fb7f9f01"></script>
-<script src="app/discover.js?v=6042fb7f9f01"></script>
-<script src="app/youtube-api.js?v=6042fb7f9f01"></script>
-<script src="app/demo-client.js?v=6042fb7f9f01"></script>
-<script src="app/taste.js?v=6042fb7f9f01"></script>
-<script src="app/sync.js?v=6042fb7f9f01"></script>
+<script src="app/analyze.js?v=6e698916bc3f"></script>
+<script src="app/discover.js?v=6e698916bc3f"></script>
+<script src="app/youtube-api.js?v=6e698916bc3f"></script>
+<script src="app/demo-client.js?v=6e698916bc3f"></script>
+<script src="app/taste.js?v=6e698916bc3f"></script>
+<script src="app/sync.js?v=6e698916bc3f"></script>
+<script src="app/explore.js?v=6e698916bc3f"></script>
+<script src="app/gems.js?v=6e698916bc3f"></script>
 <script>
 (() => {
   'use strict';
-  const D = window.YTDiscover, Api = window.YTApi, Ins = window.YTInsight, T = window.YTTaste, S = window.YTSync;
+  const D = window.YTDiscover, Api = window.YTApi, Ins = window.YTInsight, T = window.YTTaste, S = window.YTSync, E = window.YTExplore, G = window.YTGems;
   const $ = id => document.getElementById(id);
-  const K = { state: 'yt-discover-state', key: 'yt-discover-key', usage: 'yt-discover-usage', sync: 'yt-discover-sync' };
+  const K = { state: 'yt-discover-state', key: 'yt-discover-key', usage: 'yt-discover-usage', sync: 'yt-discover-sync', device: 'yt-discover-device' };
   // 시험용 주소(…/test/): 저장 칸이 사이트 전체에 하나라, 쓰던 목록을 건드리지 않게 따로 저장하고 기기 간 맞추기를 끈다.
   // 처음 열면 쓰던 목록을 복사해 온다. API 키는 같이 쓴다.
   const TEST = /\/test\/(index\.html)?$/.test(location.pathname);
@@ -341,9 +365,9 @@
     const gist = S.makeGist({ token: c.token, gistId: c.gistId });
     const still = () => { const n = syncConf(); return !!n && n.token === c.token; };
     try {
-      const r = await S.syncOnce(gist, () => state, () => !busy && !demo && still(), () => {
+      const r = await S.syncOnce(gist, () => { state.searchUse = searchUse(); return state; }, () => !busy && !demo && still(), () => {
         lastMarks = S.snapshot(state); save(K.state, state);
-        render();
+        showQuota(); render();
       });
       if (r === 'later') syncAgain = still();
       else if (still()) save(K.sync, { token: c.token, gistId: gist.id, at: Date.now() });
@@ -376,14 +400,24 @@
     return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)) };
   })();
 
-  const usage = { get: () => load(K.usage, null), set: v => save(K.usage, v) };
+  const usage = { get: () => load(K.usage, null), set: v => {
+    const n = usageNow().searches; save(K.usage, v);
+    if (v.full || v.searches !== n) syncSoon(); // 쓴 검색 횟수를 다른 기기에 알린다
+  } };
+  const usageNow = () => Api.usageToday(usage.get(), Date.now());
+  // 기기별로 센 검색 횟수를 더하려고 붙이는 무작위 번호(기기 정보 아님)
+  if (!localStorage.getItem(K.device)) localStorage.setItem(K.device, Math.random().toString(36).slice(2, 10));
+  const searchUse = () => S.addUse(state.searchUse, localStorage.getItem(K.device), usageNow());
 
   function setStatus(text, err) { const s = $('status'); s.textContent = text || ''; s.className = err ? 'err' : ''; }
-  function quotaLeft() { if (demo) return Api.DAILY_QUOTA; const u = usage.get(); return Api.DAILY_QUOTA - (u && u.date === Api.pacificDate(Date.now()) ? u.used : 0); }
+  // 오늘 쓴 검색 횟수(맞추기를 켠 기기는 모두 더함)와 남은 횟수
+  const searchesUsed = () => demo ? 0 : S.countUse(searchUse(), usageNow().date, Api.DAILY_SEARCHES);
+  const searchLeft = () => Api.DAILY_SEARCHES - searchesUsed();
+  const moreLabel = () => '더 찾기 (+40개, 검색 최대 ' + (5 + D.extraSearches(searchLeft())) + '회)';
   function showQuota() {
-    const u = usage.get(), today = Api.pacificDate(Date.now());
-    const used = u && u.date === today ? u.used : 0;
-    $('quota').textContent = demo ? '예시 화면 (API 안 씀)' : '오늘 남은 할당량 약 ' + D.koCount(Math.max(0, Api.DAILY_QUOTA - used)) + ' / 1만';
+    const n = searchesUsed();
+    $('quota').textContent = demo ? '예시 화면 (API 안 씀)' : '오늘 검색 ' + n + '/' + Api.DAILY_SEARCHES + '회' + (n >= Api.DAILY_SEARCHES ? ' · 오후 5시(여름 4시)에 다시 채워짐' : '');
+    $('quota').title = '검색은 하루 ' + Api.DAILY_SEARCHES + '회까지(기기 간 맞추기를 켠 기기는 모두 더함). 그 밖의 조회는 이 기기에서 ' + usageNow().used + '/' + Api.DAILY_QUOTA + '단위 썼습니다.';
   }
 
   // ---- 비율 ----
@@ -434,17 +468,18 @@
       const client = makeClient();
       if (demo && !state.seeds.length) state.seeds = [{ name: '예시 씨앗 1' }, { name: '예시 씨앗 2' }];
       const r = await D.runDiscovery(client, state, {
-        ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, extraRounds: 2, canSearchMore: () => quotaLeft() >= 1000, tasteQueries: state.tasteOn ? T.queries(taste(), 12) : [], exclude: append ? new Set((state.cards || []).map(c => c.id)) : undefined, watched: new Map(h ? h.watched : []),
+        ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, extraRounds: 2, extraSearches: D.extraSearches(searchLeft()), tasteQueries: state.tasteOn ? T.queries(taste(), 12) : [], exclude: append ? new Set((state.cards || []).map(c => c.id)) : undefined, watched: new Map(h ? h.watched : []),
         onProgress: t => { setStatus(t + '…'); showQuota(); },
       });
       state.seeds = r.seeds; Object.assign(state, r.stateUpdate);
       for (const c of r.cards) state.shownAt[c.id] = Date.now(); // 다른 기기에서 며칠 동안 다시 나오지 않게
-      const before = append ? (state.cards || []) : [];
+      const before = append || r.stopped ? (state.cards || []) : []; // 한도에 걸려 조금만 찾았으면 보던 목록을 지우지 않는다
       const have = new Set(before.map(c => c.id));
       state.cards = before.concat(r.cards.filter(c => !have.has(c.id))); state.notes = r.notes;
       saveState();
       const added = state.cards.length - before.length;
-      setStatus(added ? '새 후보 ' + (append ? added + '개 더해 ' : '') + state.cards.length + '개' : (append ? '더 찾을 새 채널이 없습니다(오늘 검색한 분야는 다 봤습니다). 비율·최소 규모를 바꾸거나 검색에서 관심 채널을 추가해 보세요.' : '새 후보를 찾지 못했습니다. 비율·최소 규모를 바꾸거나 검색에서 관심 채널을 추가해 보세요.'));
+      if (r.stopped && !added) setStatus(r.stopped, true);
+      else setStatus(added ? '새 후보 ' + (before.length ? added + '개 더해 ' : '') + state.cards.length + '개' : (append ? '더 찾을 새 채널이 없습니다(오늘 검색한 분야는 다 봤습니다). 비율·최소 규모를 바꾸거나 검색에서 관심 채널을 추가해 보세요.' : '새 후보를 찾지 못했습니다. 비율·최소 규모를 바꾸거나 검색에서 관심 채널을 추가해 보세요.'));
       tab = 'new'; renderTabs(); render();
     } catch (err) {
       setStatus(err.message || String(err), true);
@@ -482,7 +517,7 @@
 
     const vids = el('div', 'vids');
     for (const v of c.videos || []) {
-      const a = ext(el('a', 'v'), 'https://www.youtube.com/watch?v=' + v.id);
+      const box = el('div', 'v'), a = ext(el('a'), 'https://www.youtube.com/watch?v=' + v.id);
       a.addEventListener('click', () => markSeen(v.id, null, Object.assign({ channelId: ch.id }, v)));
       const th = el('div', 'thumb');
       if (v.thumb) { const im = el('img'); im.src = v.thumb; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; th.append(im); }
@@ -492,7 +527,8 @@
         v.comments == null ? '댓글 사용 안 함' : '댓글 ' + v.comments.toLocaleString('ko-KR'), D.timeAgo(v.publishedAt)];
       a.append(th, el('div', 'vt', v.title), el('div', 'vm', meta.join(' · ')));
       a.title = v.title;
-      vids.append(a);
+      box.append(a, moreBtn(Object.assign({ channelId: ch.id, channelTitle: ch.title }, v)));
+      vids.append(box);
     }
     if (vids.childElementCount) art.append(vids);
 
@@ -541,14 +577,26 @@
 
   // ---- 인기 영상 ----
   const popCache = new Map(); // 기간·분야 → { list, more, pages }(이 화면을 연 동안만)
-  // 처음 받는 쪽 수: 인기 차트는 4쪽(200개, 4단위), 기간 검색은 1쪽(50개, 약 100단위)
+  // 처음 받는 쪽 수: 인기 차트는 4쪽(200개, 4단위), 기간 검색은 1쪽(50개, 검색 1회)
   const firstPages = (period, cat) => period === 'chart' ? (cat === 'all' ? 1 : 4) : 1;
   function moreButton(label, onClick) {
     const w = el('div', 'empty'); w.style.gridColumn = '1 / -1'; w.style.padding = '18px 0';
     const b = el('button', null, label); b.onclick = () => { b.disabled = true; onClick(); };
     w.append(b); return w;
   }
-  function popCard(v, rank) {
+  // 인기 영상 채널의 구독자 수: 목록을 먼저 보여 주고 뒤이어 채운다(채널 50개당 1단위, 7일 저장).
+  const popChannels = new Map();
+  const subsText = c => !c ? '' : c.hiddenSubs ? '구독 비공개' : '구독 ' + D.koCount(c.subs);
+  async function fillSubs(client, list) {
+    const need = [...new Set(list.map(v => v.channelId))].filter(id => id && !popChannels.has(id));
+    if (!need.length) return;
+    try { for (const c of await client.channelsByIds(need)) popChannels.set(c.id, c); }
+    catch (_) { return; } // 못 받으면 구독자 수만 비워 둔다. 다음에 그릴 때 다시 받는다.
+    finally { showQuota(); }
+    document.querySelectorAll('#grid .pv').forEach(n => { n.querySelector('.subs').textContent = subsText(popChannels.get(n.dataset.ch)); });
+  }
+  // rank 자리에 null이면 순위를 붙이지 않는다. note: 고른 이유
+  function popCard(v, rank, note) {
     const a = el('div', 'v pv');
     const link = ext(el('a'), 'https://www.youtube.com/watch?v=' + v.id);
     if (state.seen[v.id]) a.classList.add('seen');
@@ -556,10 +604,14 @@
     const th = el('div', 'thumb');
     if (v.thumb) { const im = el('img'); im.src = v.thumb; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; th.append(im); }
     else { const ph = el('div', 'ph'); ph.style.background = 'linear-gradient(135deg, hsl(' + hue(v.id) + ' 50% 45%), hsl(' + (hue(v.id) + 60) % 360 + ' 55% 30%))'; th.append(ph); }
-    th.append(el('span', 'rank', String(rank)));
+    if (rank != null) th.append(el('span', 'rank', String(rank)));
+    if (v.lift) th.append(el('span', 'lift', '평소 ' + times(v.lift.x) + '배'));
     const d = D.duration(v.duration); if (d) th.append(el('span', 'dur', d));
     link.append(th, el('div', 'vt', v.title)); link.title = v.title;
-    const ch = el('div', 'vc'); ch.append(ext(el('a', null, v.channelTitle || '채널'), 'https://www.youtube.com/channel/' + v.channelId));
+    for (const n of [].concat(note || [])) link.append(el('span', 'pick', n));
+    const ch = el('div', 'vc'), name = el('div', 'vn');
+    name.append(ext(el('a', null, v.channelTitle || '채널'), 'https://www.youtube.com/channel/' + v.channelId), el('span', 'subs', subsText(popChannels.get(v.channelId))));
+    ch.append(name);
     const liked = !!state.liked[v.channelId];
     const lb = el('button', liked ? 'on-like' : '', liked ? '✓ 채널 관심' : '👍 채널');
     lb.title = '이 채널을 관심 목록에 담습니다(다음 채널 찾기의 씨앗)';
@@ -575,10 +627,11 @@
     showV();
     const kb = el('button', null, '이미 알아요');
     kb.onclick = () => blockChannelFromVideo(v, 'known');
-    ch.append(vb, lb, bb, kb); a.dataset.ch = v.channelId;
+    ch.append(vb, lb, bb, kb, moreBtn(v)); a.dataset.ch = v.channelId;
     const rate = D.viewsPerHour(v, Date.now());
     const meta = ['조회수 ' + (v.views == null ? '비공개' : D.koCount(v.views) + '회'), D.timeAgo(v.publishedAt),
-      '시간당 ' + D.koCount(Math.round(rate)) + '회'];
+      rate >= 1 ? '시간당 ' + D.koCount(Math.round(rate)) + '회' : ''].filter(Boolean);
+    if (v.lift) meta.push('비슷한 시기 영상 ' + v.lift.n + '편의 중앙값 ' + D.koCount(v.lift.median) + '회');
     if (tasteOn()) { const tr = T.reasons(cardTaste || taste(), T.videoFeatures(v)); if (tr.length) meta.push('취향: ' + tr.join('·')); }
     a.append(link, ch, el('div', 'vm', meta.join(' · ')));
     return a;
@@ -591,11 +644,11 @@
     try {
       const info = (await makeClient().channelsByIds([id]))[0] ||
         { id, title: v.channelTitle || '채널', handle: '', thumb: '', subs: null, hiddenSubs: true, videoCount: 0 };
-      const c = { id, pool: 'same', reasons: ['인기 영상에서 담음'], channel: info, videos: [v] };
+      const c = { id, pool: 'same', reasons: [(tab === 'popular' ? '인기 영상' : '영상 발견') + '에서 담음'], channel: info, videos: [v] };
       state.liked[id] = { title: info.title, card: c, at: Date.now() };
       delete state.blocked[id]; delete state.known[id];
       saveState(); showQuota();
-      if (tab === 'popular') render();
+      if (tab === 'popular') render(); else { btn.className = 'on-like'; btn.textContent = '✓ 채널 관심'; }
     } catch (err) { setStatus(err.message || String(err), true); }
     btn.disabled = false;
   }
@@ -603,7 +656,7 @@
   async function blockChannelFromVideo(v, list = 'blocked') {
     const id = v.channelId, title = v.channelTitle || '채널';
     const prev = { known: state.known[id], liked: state.liked[id], blocked: state.blocked[id], subscribed: state.subscribed[id] };
-    const meta = { title, at: Date.now(), card: { id, pool: 'same', reasons: ['인기 영상에서 뺌'],
+    const meta = { title, at: Date.now(), card: { id, pool: 'same', reasons: [(tab === 'popular' ? '인기 영상' : '영상 발견') + '에서 뺌'],
       channel: { id, title, handle: '', thumb: '', subs: null, hiddenSubs: true, videoCount: 0 }, videos: [v] } };
     delete state[list === 'known' ? 'blocked' : 'known'][id]; state[list][id] = meta; delete state.liked[id]; delete state.subscribed[id];
     saveState();
@@ -636,8 +689,8 @@
     return state.pop.sort === 'chart' && tasteOn() ? T.blend(taste(), out, T.videoFeatures) : out; // 기본 순서에 취향 반영
   };
   // 전체 분야 모아 보기: 실시간 차트는 분야마다 받아 순위대로 섞는다(분야당 쪽 수 = pages, 분야 14개 × 1단위).
-  // 24시간·7일 검색은 분야마다 100단위라 비싸서 「전체」 검색 하나로 받는다.
-  // 내 분야: 키워드마다 검색해 섞는다(실시간을 고르면 24시간으로). 키워드당 쪽마다 약 101단위.
+  // 24시간·7일 검색은 분야마다 검색 1회(하루 100회)라 아껴서 「전체」 검색 하나로 받는다.
+  // 내 분야: 키워드마다 검색해 섞는다(실시간을 고르면 24시간으로). 키워드당 쪽마다 검색 1회.
   async function fetchPop(client, period, cat, pages) {
     if (cat === 'mine') {
       const topics = D.parseTopics(state.pop.topics);
@@ -686,8 +739,9 @@
       '이 분야는 영상이 없습니다(한국 인기 차트가 없는 분야일 수 있습니다). 다른 분야나 기간을 골라 보세요.');
     cardTaste = tasteOn() ? taste() : null;
     grid.replaceChildren(...shown.map((v, i) => popCard(v, i + 1)));
+    fillSubs(makeClient(), shown);
     if (got.more) {
-      const mb = moreButton(p.cat === 'mine' ? '더 보기 (키워드마다 +50개, 약 ' + n * 100 + '단위)' : p.period !== 'chart' ? '더 보기 (+50개, 약 100~300단위)' : p.cat === 'all' ? '더 보기 (분야마다 +50개, 약 14단위)' : '더 보기 (+50개, 1~4단위)',
+      const mb = moreButton(p.cat === 'mine' ? '더 보기 (키워드마다 +50개, 검색 ' + n + '회부터)' : p.period !== 'chart' ? '더 보기 (+50개, 검색 1~3회)' : p.cat === 'all' ? '더 보기 (분야마다 +50개, 약 14단위)' : '더 보기 (+50개, 1~4단위)',
         () => { popCache.set(k, { loading: true, pages: got.pages + 1, target: shown.length + 50 }); renderPopular(); });
       grid.append(mb);
       autoMore(mb);
@@ -700,9 +754,9 @@
     if (!('IntersectionObserver' in window)) return;
     moreObserver = new IntersectionObserver(es => {
       if (!es.some(e => e.isIntersecting) || tab !== 'popular') return;
-      // 검색 방식(24시간·7일·내 분야)은 남은 할당량이 1,000 밑이면 저절로 누르지 않는다(버튼은 그대로)
+      // 검색 방식(24시간·7일·내 분야)은 오늘 남은 검색이 30회 밑이면 저절로 누르지 않는다(버튼은 그대로)
       const costly = state.pop.period !== 'chart' || state.pop.cat === 'mine';
-      if (costly && quotaLeft() < 1000) { moreObserver.disconnect(); return; }
+      if (costly && searchLeft() < 30) { moreObserver.disconnect(); return; }
       const b = wrap.querySelector('button'); if (b && !b.disabled) { moreObserver.disconnect(); b.click(); }
     }, { rootMargin: '600px 0px' });
     moreObserver.observe(wrap);
@@ -722,6 +776,167 @@
   $('noShorts').onchange = () => popSet({ noShorts: $('noShorts').checked });
   $('myTopics').onchange = () => popSet({ topics: D.parseTopics($('myTopics').value).join(', ') });
   $('hideSeen').onchange = () => popSet({ hideSeen: $('hideSeen').checked });
+
+  // ---- 영상 발견: 오늘의 5편 · 유독 뜬 영상 · 이 영상에서 더 찾기 ----
+  // 결과를 저장해 둔다: YouTube를 보고 돌아왔을 때 페이지가 새로 열려도 보던 목록이 남는다(이 기기에만)
+  if (!state.explore) state.explore = {};
+  const X = state.explore;
+  if (!X.mode) X.mode = 'five';
+  if (!X.gemLog) X.gemLog = []; // 「묻힌 명작」 묶음(모양은 log와 같음)
+  if (!X.track) X.track = {}; // 옛 영상 조회수 관측 기록
+  if (!X.genreAt) X.genreAt = {}; // 새 분야를 마지막으로 보여 준 때
+  if (!X.log) X.log = []; // 뽑아 준 5편 묶음 [{ at, ids, chs }]: 다시 나오지 않게 하고 품질 지표를 센다
+  let exBusy = false, exMsg = '', exErr = false;
+  const times = x => x >= 10 ? Math.round(x) : Math.round(x * 10) / 10;
+  const ymd = ms => new Date(ms).toLocaleDateString('ko-KR');
+  // 남은 검색 안에서만. 세는 값이 실제와 다를 수 있어 한 번은 물어본다(다 썼으면 YouTube가 알려 준다)
+  const budget = n => Math.max(1, Math.min(n, searchLeft()));
+  const tasteQ = () => tasteOn() ? T.queries(taste(), 12) : [];
+  const keyMissing = () => !demo && !localStorage.getItem(K.key);
+  const FIVE_LABEL = { taste: '취향', start: '여러 분야', form: '다른 형식', near: '익숙한 주제', fun: '낯선 주제', new: '새 분야' };
+  const statsText = log => { const s = E.fiveStats(log, state); return '지금까지 ' + log.length + '묶음 ' + s.total + '편: 열어 봄 ' + s.opened + ' · 좋아요 ' + s.liked + ' · 앞 묶음과 겹친 채널 ' + s.repeats; };
+  const shownIds = () => new Set([].concat(...X.log.concat(X.gemLog).map(b => b.ids)));
+
+  function renderExplore() {
+    document.querySelectorAll('#exploreBar button').forEach(b => { b.classList.toggle('on', b.dataset.mode === X.mode); b.hidden = b.dataset.mode === 'more' && !X.more; });
+    const grid = $('grid'); grid.className = 'grid vgrid'; grid.replaceChildren(); $('notes').textContent = '';
+    // 담은 채널은 ✓로 남기고, 뺀 채널만 치운다
+    const show = v => !state.blocked[v.channelId] && !state.known[v.channelId];
+    let vids = [], text = '', action;
+    if (X.mode === 'five') {
+      const f = X.five, items = f ? f.items.filter(it => show(it.v)) : [], today = f && ymd(f.at) === ymd(Date.now());
+      vids = items.map(it => it.v);
+      items.forEach(it => grid.append(popCard(it.v, null, FIVE_LABEL[it.kind] + ' · 「' + it.topic + '」' + (it.format ? ' ' + it.format : ''))));
+      text = !f ? '서로 다른 채널에서 취향 2편, 같은 주제 다른 형식 2편, 새 분야 1편을 골라 줍니다.' : (today ? '오늘의 발견 ' : ymd(f.at) + '에 뽑은 ') + items.length + '편';
+      if (X.log.length) $('notes').textContent = statsText(X.log);
+      action = moreButton((today ? '다른 5편' : '오늘의 5편 뽑기') + ' (검색 최대 ' + budget(5) + '회)', drawFive);
+    } else if (X.mode === 'lift') {
+      vids = ((X.lift || {}).list || []).filter(show);
+      vids.forEach(v => grid.append(popCard(v, null)));
+      text = X.lift ? '유독 뜬 영상 ' + vids.length + '개' : '평소보다 조회수가 3배 이상 나온 영상을 작은 채널까지 찾습니다.';
+      action = moreButton((vids.length ? '더 찾기' : '찾기') + ' (검색 최대 ' + budget(3) + '회)', moreLift);
+    } else if (X.mode === 'gems') {
+      const items = X.gems ? X.gems.items.filter(it => show(it.v)) : [];
+      for (const it of items) {
+        const t = X.track[it.v.id], v = t ? Object.assign({}, it.v, { views: t.v.views }) : it.v, fun = G.FUNS.find(f => f.id === it.fun); // 가장 최근에 잰 조회수
+        vids.push(v);
+        grid.append(popCard(v, null, [G.evidence(v, t, Date.now()), FIVE_LABEL[it.kind] + ' · 「' + it.topic + '」' + (fun ? ' · ' + fun.name : '')]));
+      }
+      text = X.gems ? ymd(X.gems.at) + '에 고른 옛 영상 ' + items.length + '편' : '올린 지 1년이 넘은 영상에서 익숙한 주제 2편, 낯선 주제지만 보는 재미가 비슷한 2편, 새 분야 1편을 골라 줍니다.';
+      const watching = Object.values(X.track), steady = watching.filter(e => (G.trend(e.obs) || {}).steady).length;
+      $('notes').textContent = [X.gemLog.length ? statsText(X.gemLog) : '', watching.length ? '조회수를 재는 옛 영상 ' + watching.length + '편 중 꾸준히 느는 것 ' + steady + '편' : '', trackMsg].filter(Boolean).join(' · ');
+      action = moreButton((X.gems ? '다른 5편' : '묻힌 명작 찾기') + ' (검색 최대 ' + budget(7) + '회)', drawGems);
+    } else if (X.more) {
+      vids = X.more.list.filter(show);
+      vids.forEach(v => grid.append(popCard(v, null)));
+      text = '「' + X.more.src.title + '」에서 「' + X.more.q + '」로 찾은 영상 ' + vids.length + '개';
+      if (X.more.next) action = moreButton('더 보기 (검색 최대 ' + budget(2) + '회)', nextMore);
+    }
+    if (action) { action.querySelector('button').disabled = exBusy; grid.append(action); }
+    setStatus(exMsg || text, exErr);
+    if (vids.length && !keyMissing()) fillSubs(makeClient(), vids);
+  }
+  document.querySelectorAll('#exploreBar button').forEach(b => b.onclick = () => { X.mode = b.dataset.mode; exErr = false; if (!exBusy) exMsg = ''; saveState(); render(); });
+
+  // 한 번에 하나만. 막히거나 오류가 나도 보던 목록은 그대로 둔다(work가 다 끝난 뒤에만 X를 바꾼다).
+  async function explore(work) {
+    if (exBusy) return;
+    if (keyMissing()) { openSettings(); if (tab === 'explore') render(); return; }
+    exBusy = true; exErr = false; exMsg = '찾는 중…'; if (tab === 'explore') setStatus(exMsg);
+    const say = t => { exMsg = t + '…'; if (tab === 'explore') setStatus(exMsg); showQuota(); };
+    try { exMsg = await work(makeClient(), say) || ''; saveState(); }
+    catch (err) { exMsg = err.message || String(err); exErr = true; }
+    finally { exBusy = false; showQuota(); if (tab === 'explore') render(); }
+  }
+  const warn = t => { exErr = true; return t; };
+  const drawFive = () => explore(async (client, say) => {
+    const last = X.log.slice(-3);
+    const r = await E.pickFive(client, state, { tasteQueries: tasteQ(), model: tasteOn() ? taste() : null, index: X.fiveAt || 0, maxSearches: budget(5),
+      used: shownIds(), recentChannels: new Set([].concat(...last.map(b => b.chs))), onProgress: say });
+    if (!r.stopped) X.fiveAt = (X.fiveAt || 0) + 1;
+    // 한도 때문에 조금밖에 못 찾았으면 보던 5편을 남긴다
+    if (!r.items.length || (r.stopped && X.five && r.items.length < 3)) return warn((r.stopped || '조건에 맞는 새 영상을 찾지 못했습니다. 다시 누르면 다른 주제로 찾습니다.') + (X.five ? ' 보던 목록은 그대로 둡니다.' : ''));
+    X.five = { at: Date.now(), items: r.items };
+    X.log = X.log.concat({ at: Date.now(), ids: r.items.map(it => it.v.id), chs: r.items.map(it => it.v.channelId) }).slice(-100);
+    X.mode = 'five';
+    return r.stopped ? warn(r.stopped + ' 그때까지 고른 ' + r.items.length + '편입니다.') : '';
+  });
+  const drawGems = () => explore(async (client, say) => {
+    const now = Date.now(), r = await G.pickGems(client, state, { now, tasteQueries: tasteQ(), model: tasteOn() ? taste() : null, index: X.gemIndex || 0, maxSearches: budget(7),
+      used: shownIds(), recentChannels: new Set([].concat(...X.gemLog.slice(-3).map(b => b.chs))), track: X.track, genreAt: X.genreAt, onProgress: say });
+    r.found.forEach(c => G.remember(X.track, c, now)); // 보여 주지 않은 후보도 조회수를 잰다
+    if (!r.stopped) X.gemIndex = (X.gemIndex || 0) + 1;
+    if (!r.items.length || (r.stopped && X.gems && r.items.length < 5)) return warn((r.stopped || '조건에 맞는 옛 영상을 찾지 못했습니다. 다시 누르면 다른 주제와 연도로 찾습니다.') + (X.gems ? ' 보던 목록은 그대로 둡니다.' : ''));
+    X.gems = { at: now, items: r.items };
+    X.gemLog = X.gemLog.concat({ at: now, ids: r.items.map(it => it.v.id), chs: r.items.map(it => it.v.channelId) }).slice(-100);
+    r.items.filter(it => it.kind === 'new').forEach(it => { X.genreAt[it.topic] = now; });
+    G.prune(X.track, state, now, new Set(r.items.map(it => it.v.id)));
+    return r.stopped ? warn(r.stopped + ' 모을 수 있는 ' + r.items.length + '편입니다.') : '';
+  });
+  // 앱을 열거나 돌아올 때, 잰 지 약 7일이 지난 옛 영상의 조회수를 다시 잰다(영상 50편당 1단위, 검색 안 씀)
+  let trackMsg = '', tracking = false, trackTry = 0; // 실패하면 1시간 뒤에 다시
+  async function refreshTrack() {
+    if (demo || tracking || Date.now() - trackTry < 3600e3 || keyMissing() || !G.due(X.track, Date.now()).length) return;
+    tracking = true;
+    const r = await G.refresh(makeClient(), X.track, Date.now());
+    tracking = false; trackTry = r.failed ? Date.now() : 0; trackMsg = r.failed ? '조회수를 다시 재지 못했습니다(이전 기록은 그대로): ' + r.failed : '';
+    saveState(); showQuota();
+    if (tab === 'explore' && X.mode === 'gems' && !exBusy) render();
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshTrack(); });
+  const moreLift = () => explore(async (client, say) => {
+    const L = X.lift || { list: [], index: 0, done: [] };
+    const done = new Set(L.done), near = (state.cards || []).map(c => c.id).filter(id => !done.has(id)).slice(0, 10); // 새 후보 채널은 검색 없이 함께 본다
+    const r = await E.findLift(client, state, { tasteQueries: tasteQ(), index: L.index, maxSearches: budget(3), channels: near,
+      exclude: new Set(L.list.map(v => v.channelId)), onProgress: say });
+    if (r.list.length || !r.stopped) X.lift = { list: L.list.concat(r.list).slice(-200), index: r.index, done: L.done.concat(near).slice(-300) };
+    if (r.stopped) return warn(r.stopped + (r.list.length ? ' 그때까지 찾은 ' + r.list.length + '개를 더했습니다.' : ' 보던 목록은 그대로 둡니다.'));
+    return r.list.length ? '' : '이번에 본 채널에는 유독 뜬 영상이 없습니다. 다시 누르면 다른 주제로 찾습니다.';
+  });
+  const nextMore = () => explore(async (client, say) => {
+    const M = X.more, r = await E.moreFrom(client, state, { q: M.q, src: M.src, token: M.next, have: M.list, maxSearches: budget(2), onProgress: say });
+    M.list = M.list.concat(r.list); M.next = r.next;
+    return r.stopped ? warn(r.stopped + ' 보던 목록은 그대로 둡니다.') : '';
+  });
+
+  // 단서 고르기 창. 찾기에 성공했을 때만 결과 화면으로 옮겨 간다.
+  function moreBtn(v) {
+    const b = el('button', null, '🔎 더 찾기'); b.title = '이 영상의 주제나 형식으로 다른 채널의 영상을 찾습니다(관심 목록은 바뀌지 않음)';
+    b.onclick = () => openMore(v);
+    return b;
+  }
+  let moreSrc = null;
+  function openMore(v) {
+    moreSrc = v;
+    const c = E.clues(v);
+    $('moreSrc').textContent = v.title + ' · ' + (v.channelTitle || '채널');
+    for (const [box, list] of [['moreTopics', c.topics], ['moreFormats', c.formats]]) {
+      $(box).hidden = !list.length;
+      $(box).querySelector('.clues').replaceChildren(...list.map(q => { const b = el('button', null, q); b.type = 'button'; b.onclick = () => runMore(q); return b; }));
+    }
+    $('moreText').value = ''; $('moreMsg').textContent = '하나를 고르면 바로 찾습니다(검색 최대 ' + budget(2) + '회).'; $('moreMsg').style.color = '';
+    $('moreDlg').showModal();
+  }
+  async function runMore(q) {
+    const v = moreSrc, say = (t, err) => { $('moreMsg').textContent = t; $('moreMsg').style.color = err ? 'var(--accent)' : ''; };
+    if (keyMissing()) { $('moreDlg').close(); openSettings(); return; }
+    if (exBusy) { say('다른 찾기가 끝난 뒤에 다시 눌러 주세요.', true); return; }
+    exBusy = true; $('moreDlg').querySelectorAll('.clues button').forEach(b => { b.disabled = true; });
+    try {
+      const src = { id: v.id, channelId: v.channelId, title: v.title };
+      const r = await E.moreFrom(makeClient(), state, { q, src, maxSearches: budget(2), onProgress: t => say(t + '…') });
+      if (!r.list.length) { say(r.stopped || '「' + q + '」로는 새 영상을 찾지 못했습니다. 다른 단서를 골라 보세요.', true); return; }
+      X.more = { q, src, list: r.list, next: r.next }; X.mode = 'more'; exMsg = r.stopped; exErr = !!r.stopped;
+      saveState();
+      if ($('moreDlg').open && moreSrc === v) { $('moreDlg').close(); tab = 'explore'; renderTabs(); scrollTo(0, 0); }
+    } catch (err) { say(err.message || String(err), true); }
+    finally {
+      exBusy = false; showQuota(); $('moreDlg').querySelectorAll('.clues button').forEach(b => { b.disabled = false; });
+      if (tab === 'explore') render();
+    }
+  }
+  $('moreForm').onsubmit = e => { e.preventDefault(); const q = $('moreText').value.trim(); if (q) runMore(q); };
+  $('moreClose').onclick = () => $('moreDlg').close();
 
   let searchResults = [], searchMessage = '', searchError = false, searchRequest = 0;
   $('searchType').onchange = () => {
@@ -756,7 +971,8 @@
     cardTaste = tasteOn() ? taste() : null; renderTasteToggles();
     $('subImport').hidden = tab !== 'liked';
     $('searchForm').hidden = tab !== 'search';
-    $('sortBar').hidden = tab === 'popular' || tab === 'search'; $('popBar').hidden = tab !== 'popular';
+    $('sortBar').hidden = ['popular', 'search', 'explore'].includes(tab); $('popBar').hidden = tab !== 'popular'; $('exploreBar').hidden = tab !== 'explore';
+    if (tab === 'explore') { renderExplore(); return; }
     if (tab === 'popular') { renderPopBar(); renderPopular(); return; }
     const grid = $('grid'); grid.className = 'grid'; grid.replaceChildren();
     if (tab === 'search') {
@@ -775,7 +991,7 @@
     $('notes').textContent = tab === 'new' ? (state.notes || []).join(' ') : '';
     if (!list.length && tab === 'new' && (state.cards || []).length) {
       grid.append(el('div', 'empty', '찾은 후보를 다 골랐습니다.'));
-      if (!busy) grid.append(moreButton('더 찾기 (+40개, 약 500~1,500단위)', () => run(true)));
+      if (!busy) grid.append(moreButton(moreLabel(), () => run(true)));
       return;
     }
     if (!list.length) {
@@ -785,7 +1001,7 @@
     }
     list = sortCards(list.filter(Boolean));
     list.forEach(c => grid.append(card(c)));
-    if (tab === 'new' && !busy) grid.append(moreButton('더 찾기 (+40개, 약 500~1,500단위)', () => run(true)));
+    if (tab === 'new' && !busy) grid.append(moreButton(moreLabel(), () => run(true)));
   }
 
   // 정렬: 추천순은 찾은 순서(연결·인기 점수) 그대로
@@ -905,7 +1121,7 @@
 
   showRatio(); render(); showQuota();
   if (localStorage.getItem(K.key)) askPersist();
-  syncSoon(0);
+  syncSoon(0); refreshTrack();
   if (!localStorage.getItem(K.key)) setStatus('처음이면 「설정」에서 API 키를 넣거나 「예시로 보기」를 눌러 보세요.');
 })();
 </script>
