@@ -21,7 +21,8 @@
   const formatsOf = v => FORMATS.filter(f => f.re.test(v.title || '')).map(f => f.q);
 
   // 새로 보여 줄 수 있는 영상: 고른 채널(관심·구독함·제외·이미 알아요)과 본 영상은 뺀다
-  const fresh = (state, v) => !!v && !!v.channelId && !D.isMusicTrack(v) && !D.markedChannel(state, v.channelId) && !(state.seen || {})[v.id] && !state.skipped?.[v.id]?.on && !state.later?.[v.id]?.on;
+  // q는 사용자가 직접 고른 검색어. 요리를 찾은 것이면 조리 영상도 보여 준다
+  const fresh = (state, v, q) => !!v && !!v.channelId && !(D.wantsCooking(q) ? D.isMusicTrack(v) : D.excludeRecommendation(v)) && !D.markedChannel(state, v.channelId) && !(state.seen || {})[v.id] && !state.skipped?.[v.id]?.on && !state.later?.[v.id]?.on;
 
   // ---- ① 이 채널에서 유독 뜬 영상 ----
   const MIN_SAMPLE = 5, MAX_SAMPLE = 10;
@@ -78,7 +79,7 @@
     const ids = [...found].filter(id => !skip.has(id) && !D.markedChannel(state, id)).slice(0, o.maxChannels);
     const list = [];
     const one = async id => {
-      const ups = (await channelUploads(client, id)).filter(v => !D.isMusicTrack(v));
+      const ups = (await channelUploads(client, id)).filter(v => !D.excludeRecommendation(v));
       let best = null;
       for (const v of ups) {
         const age = o.now - v.publishedAt;
@@ -206,7 +207,7 @@
         next = page.next || null; // 영상 정보까지 받은 뒤에 넘어가야 막혔을 때 이 쪽을 잃지 않는다
         for (const v of got) {
           const n = per.get(v.channelId) || 0;
-          if (!fresh(state, v) || ids.has(v.id) || v.id === o.src.id || v.channelId === o.src.channelId || n >= 2) continue;
+          if (!fresh(state, v, o.q) || ids.has(v.id) || v.id === o.src.id || v.channelId === o.src.channelId || n >= 2) continue;
           ids.add(v.id); per.set(v.channelId, n + 1); list.push(v);
         }
       } catch (e) { if (!D.isLimit(e)) throw e; stopped = e.message; break; }
