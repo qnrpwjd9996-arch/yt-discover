@@ -157,6 +157,7 @@
   .sortbar input#searchQuery { flex: 1; min-width: 70px; font-size: 16px; }
   .tabs #filters { margin-left: auto; }
   .sortbar button, .tabs button { min-height: 34px; }
+  .sortbar button.primary { background: var(--accent); color: #fff; } /* 고른 단추(흰색)와 구분되는 실행 단추 */
   #status:empty, #notes:empty { display: none; }
   .acts { flex-wrap: wrap; gap: 4px; }
   .acts button { padding-inline: 9px; }
@@ -237,6 +238,7 @@
     </select>
   </div>
   <div class="sortbar" id="exploreBar" hidden>
+    <button class="primary" id="findNew">새로 찾기</button>
     <button data-mode="feed">전체</button>
     <button data-mode="five">오늘의 5편</button>
     <button data-mode="lift" title="같은 채널의 비슷한 시기 영상보다 조회수가 3배 이상인 영상">유독 뜬 영상</button>
@@ -360,15 +362,15 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=fbb75ab0a029"></script>
-<script src="app/discover.js?v=fbb75ab0a029"></script>
-<script src="app/youtube-api.js?v=fbb75ab0a029"></script>
-<script src="app/demo-client.js?v=fbb75ab0a029"></script>
-<script src="app/taste.js?v=fbb75ab0a029"></script>
-<script src="app/sync.js?v=fbb75ab0a029"></script>
-<script src="app/explore.js?v=fbb75ab0a029"></script>
-<script src="app/gems.js?v=fbb75ab0a029"></script>
-<script src="app/player.js?v=fbb75ab0a029"></script>
+<script src="app/analyze.js?v=2f27a08f7374"></script>
+<script src="app/discover.js?v=2f27a08f7374"></script>
+<script src="app/youtube-api.js?v=2f27a08f7374"></script>
+<script src="app/demo-client.js?v=2f27a08f7374"></script>
+<script src="app/taste.js?v=2f27a08f7374"></script>
+<script src="app/sync.js?v=2f27a08f7374"></script>
+<script src="app/explore.js?v=2f27a08f7374"></script>
+<script src="app/gems.js?v=2f27a08f7374"></script>
+<script src="app/player.js?v=2f27a08f7374"></script>
 <script>
 (() => {
   'use strict';
@@ -924,7 +926,7 @@
 
   const feedBudget = () => Math.max(0, Math.min(6, searchLeft()));
   let pauseFeed = false;
-  const loadGenre = () => explore(async (client, say) => {
+  const loadGenre = top => explore(async (client, say) => {
     if (!searchLeft()) return warn('오늘 검색을 모두 사용했습니다.');
     const familiar = new Set(tasteQ());
     const topics = D.GENRES.filter(topic => !familiar.has(topic));
@@ -938,21 +940,24 @@
       .map(v => ({ v, topic, kind: 'new', source: 'genre' }));
     const items = E.mixFeed(state, X.feed, [candidates]).slice(0, 5);
     X.genreAt[topic] = Date.now();
-    appendFeed(items);
-    return items.length ? '' : '이 분야에서 새 영상을 찾지 못했습니다. 다음 분야를 시도해 보세요.';
+    appendFeed(items, top);
+    return items.length ? (top ? foundTop(items.length) : '') : '이 분야에서 새 영상을 찾지 못했습니다. 다음 분야를 시도해 보세요.';
   });
-  function appendFeed(batch) {
+  // top: 위쪽 「새로 찾기」로 찾은 것은 맨 위에, 이어 보기로 찾은 것은 맨 아래에 붙인다
+  function appendFeed(batch, top) {
     X.feedHistory = (X.feedHistory || []).concat(batch.map(item => item.v.id)).slice(-1500);
-    X.feed = X.feed.concat(batch).slice(-150);
+    X.feed = top ? batch.concat(X.feed).slice(0, 150) : X.feed.concat(batch).slice(-150);
   }
-  const loadFeed = () => explore(async (client, say) => {
+  const foundTop = n => '새 영상 ' + n + '개를 맨 위에 올렸습니다. 보던 영상은 그 아래에 있습니다.';
+  const loadFeed = top => explore(async (client, say) => {
     const limit = feedBudget();
     if (!limit) return warn('오늘 검색을 모두 사용했습니다. 인기 탭의 실시간 차트를 이용하세요.');
     const used = shownIds();
     const now = Date.now();
+    const seen = top ? X.feed.slice().reverse() : X.feed; // 새 묶음과 맞닿는 쪽이 끝에 오게
     const index = X.feedIndex || 0;
     const common = { now, index, used, tasteQueries: tasteQ(), model: tasteOn() ? taste() : null,
-      recentChannels: new Set(X.feed.slice(-12).map(item => item.v.channelId)), onProgress: say };
+      recentChannels: new Set(seen.slice(-12).map(item => item.v.channelId)), onProgress: say };
     const five = await E.pickFive(client, state, { ...common, maxSearches: Math.min(3, limit) });
     const groups = [five.items.map(item => ({ ...item, source: 'five' }))];
     let stopped = five.stopped;
@@ -969,17 +974,18 @@
       groups.push(lift.list.map(v => ({ v, source: 'lift' })));
       stopped = lift.stopped;
     }
-    const batch = E.mixFeed(state, X.feed, groups);
+    const batch = E.mixFeed(state, seen, groups);
     for (const item of batch) {
       if (item.kind === 'new') X.genreAt[item.topic] = now;
     }
     G.prune(X.track, state, now, new Set((X.gems?.items || []).map(item => item.v.id)));
     if (!stopped) X.feedIndex = index + 1;
-    appendFeed(batch);
+    appendFeed(batch, top);
     pauseFeed = !!stopped || !batch.some(item => lengthOK(item.v));
     if (stopped) return warn(stopped);
     if (!batch.length) return '새 영상이 부족합니다. 다시 누르면 다음 주제로 찾습니다.';
-    return '';
+    const shown = batch.filter(item => lengthOK(item.v)).length;
+    return !top ? '' : shown ? foundTop(shown) : '새로 찾았지만 선택한 길이의 영상이 없습니다. 필터를 바꾸거나 다시 눌러 보세요.';
   });
 
   // 실제로 아래로 스크롤한 경우에만 한 묶음을 더 요청한다.
@@ -1104,8 +1110,9 @@
   }
 
   function renderExplore() {
-    document.querySelectorAll('#exploreBar button').forEach(b => { b.classList.toggle('on', b.dataset.mode === X.mode); b.hidden = b.dataset.mode === 'more' && !X.more; });
+    document.querySelectorAll('#exploreBar [data-mode]').forEach(b => { b.classList.toggle('on', b.dataset.mode === X.mode); b.hidden = b.dataset.mode === 'more' && !X.more; });
     const grid = $('grid'); grid.className = state.columns ? 'grid vgrid custom' : 'grid vgrid'; grid.replaceChildren(); $('notes').textContent = '';
+    const fn = $('findNew'); fn.hidden = X.mode === 'more'; fn.disabled = exBusy; fn.textContent = exBusy ? '찾는 중…' : '새로 찾기';
     const show = v => E.fresh(state, v) && lengthOK(v);
     let vids = [], text = '', action;
     if (X.mode === 'feed' || X.mode === 'newGenre') {
@@ -1157,7 +1164,7 @@
     setStatus(exMsg || text, exErr);
     if (vids.length && !keyMissing()) fillSubs(makeClient(), vids);
   }
-  document.querySelectorAll('#exploreBar button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#exploreBar [data-mode]').forEach(b => b.onclick = () => {
     rememberPlace();
     const same = X.mode === b.dataset.mode;
     X.mode = b.dataset.mode; exErr = false;
@@ -1165,11 +1172,18 @@
     render(); restorePosition(same ? null : positions.get(viewKey()));
   });
 
+  // 목록을 끝까지 내리지 않고도 지금 보는 종류를 새로 찾는다. 새 영상과 안내가 보이게 맨 위로 옮긴다.
+  $('findNew').onclick = () => {
+    if (busy || exBusy) return;
+    if (!keyMissing()) scrollTo(0, 0);
+    ({ feed: loadFeed, newGenre: loadGenre, lift: moreLift, five: drawFive, gems: drawGems })[X.mode](true);
+  };
+
   // 한 번에 하나만. 막히거나 오류가 나도 보던 목록은 그대로 둔다(work가 다 끝난 뒤에만 X를 바꾼다).
   async function explore(work) {
     if (busy || exBusy) return;
     if (keyMissing()) { openSettings(); if (tab === 'explore') render(); return; }
-    exBusy = true; exErr = false; exMsg = '찾는 중…'; if (tab === 'explore') setStatus(exMsg);
+    exBusy = true; exErr = false; exMsg = '찾는 중…'; if (tab === 'explore') { setStatus(exMsg); $('findNew').disabled = true; $('findNew').textContent = '찾는 중…'; }
     const say = t => { exMsg = t + '…'; if (tab === 'explore') setStatus(exMsg); showQuota(); };
     try { exMsg = await work(makeClient(), say) || ''; saveState(); }
     catch (err) { exMsg = err.message || String(err); exErr = true; }
@@ -1211,14 +1225,14 @@
     if (tab === 'explore' && ['gems', 'feed'].includes(X.mode) && !exBusy) redrawInPlace();
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshTrack(); });
-  const moreLift = () => explore(async (client, say) => {
+  const moreLift = top => explore(async (client, say) => {
     const L = X.lift || { list: [], index: 0, done: [] };
     const done = new Set(L.done), near = (state.cards || []).map(c => c.id).filter(id => !done.has(id)).slice(0, 10); // 새 후보 채널은 검색 없이 함께 본다
     const r = await E.findLift(client, state, { tasteQueries: tasteQ(), index: L.index, maxSearches: budget(3), channels: near,
       exclude: new Set(L.list.map(v => v.channelId)), onProgress: say });
-    if (r.list.length || !r.stopped) X.lift = { list: L.list.concat(r.list).slice(-200), index: r.index, done: L.done.concat(near).slice(-300) };
+    if (r.list.length || !r.stopped) X.lift = { list: top ? r.list.concat(L.list).slice(0, 200) : L.list.concat(r.list).slice(-200), index: r.index, done: L.done.concat(near).slice(-300) };
     if (r.stopped) return warn(r.stopped + (r.list.length ? ' 그때까지 찾은 ' + r.list.length + '개를 더했습니다.' : ' 보던 목록은 그대로 둡니다.'));
-    return r.list.length ? '' : '이번에 본 채널에는 유독 뜬 영상이 없습니다. 다시 누르면 다른 주제로 찾습니다.';
+    return r.list.length ? (top ? foundTop(r.list.length) : '') : '이번에 본 채널에는 유독 뜬 영상이 없습니다. 다시 누르면 다른 주제로 찾습니다.';
   });
   const nextMore = () => explore(async (client, say) => {
     const M = X.more, r = await E.moreFrom(client, state, { q: M.q, src: M.src, token: M.next, have: M.list, maxSearches: budget(2), onProgress: say });
