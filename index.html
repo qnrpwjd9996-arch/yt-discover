@@ -164,47 +164,19 @@
   .quick { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 3px; margin-top: 7px; }
   .quick button { padding: 0; min-height: 40px; font-size: 15px; border-radius: 10px; }
   .quick button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
-  .quick .enqueue { grid-column: 1 / -1; font-size: 13px; min-height: 34px; }
   .quick button.menu { font-size: 20px; }
-  .quick button.enqueue { color: var(--ink); }
-  #playerDock { background: var(--bg); border-bottom: 1px solid var(--line); }
-  #playerHost { height: clamp(200px, 56.25vw, 245px); background: #000; }
-  #playerHost iframe { display: block; width: 100%; height: 100%; border: none; }
-  #playerInfo { display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
-  #playerInfo button, #queueDialog button { min-height: 36px; padding: 6px 10px; }
-  #nowPlaying { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: bold; }
-  @media(max-width: 640px) {
-    .playing header h1, .playing header .quota { display: none; }
-    .playing header { padding-block: 2px; justify-content: flex-end; }
-    .playing header #queueOpen { margin-right: auto; }
-    .playing header button { padding-block: 5px; }
-    .playing #playerHost { height: 200px; }
-    .playing .tab-controls { padding-block: 0; }
+  .pv { container-type: inline-size; }
+  .quick button.known { grid-column: 1 / -1; font-size: 13px; }
+  @container (min-width: 276px) {
+    .quick.with-known { grid-template-columns: repeat(4,minmax(40px,1fr)) minmax(100px,1.7fr); }
+    .quick button.known { grid-column: auto; }
   }
-  #playerMessage:not(:empty) { padding: 4px 10px; font-size: 13px; }
-  #queueDialog { width: min(520px, 96vw); }
-  #queueItems { padding: 0; margin: 12px 0; list-style: none; }
-  #queueItems li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); padding: 5px 0; }
-  #queueItems li button:first-child { flex: 1; text-align: left; white-space: normal; overflow-wrap: anywhere; background: transparent; }
-  #queueCurrent { overflow-wrap: anywhere; }
-  #queueCurrent:not(:empty) { margin: 8px 0; }
   @media(max-width: 640px) {
     header { gap: 5px; }
     header h1 { font-size: 15px; }
     header button { padding: 8px; font-size: 13px; }
     header .quota { font-size: 11px; }
   }
-  @media(min-width: 960px), (orientation: landscape) and (min-width: 640px) {
-    body.playing { margin-right: clamp(290px, 36vw, 440px); }
-    .playing #playerDock { position: fixed; top: 0; right: 0; width: clamp(290px, 36vw, 440px); }
-    .playing #playerHost { height: clamp(200px, 20.25vw, 248px); }
-    .playing .grid:not(.vgrid) { grid-template-columns: minmax(0,1fr); }
-    .playing .grid.vgrid { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%),1fr)); }
-    .playing .grid.vgrid.custom { grid-template-columns: repeat(min(2,var(--cols)), minmax(0,1fr)); }
-    .playing .vids { display: flex; overflow-x: auto; }
-    .playing .vids .v { flex: 0 0 min(250px,85%); }
-  }
-
   #actionsDlg button, #filterDlg label { display: block; width: 100%; margin: 8px 0; padding: 10px; }
   #filterDlg select { background: var(--chip); border: 0; border-radius: 6px; padding: 6px; }
   #quality { margin: 12px 0; }
@@ -223,23 +195,10 @@
 </head>
 <body>
 <div class="sticky-controls">
-<section id="playerDock" aria-label="현재 재생" hidden>
-  <div id="playerHost"></div>
-  <div id="playerInfo">
-    <a id="nowPlaying" target="_blank" rel="noopener" title="YouTube에서 열기"></a>
-    <button id="playNext">다음 ▶</button>
-    <button id="playerClose" aria-label="재생 종료">✕</button>
-  </div>
-  <div id="playerMessage" role="status"></div>
-</section>
 <header>
   <h1>영상 발견</h1>
-
-
   <span class="grow"></span>
   <span class="quota" id="quota"></span>
-
-  <button id="queueOpen">대기열 0</button>
   <button id="settingsBtn">설정</button>
 </header>
 <div class="tab-controls">
@@ -257,6 +216,7 @@
     <button data-list="liked">관심·구독함</button>
     <button data-list="blocked">제외·이미 알아요</button>
     <button data-list="skipped">넘긴 영상</button>
+    <button data-list="previous" hidden>이전 대기열</button>
   </div>
   <form class="sortbar" id="searchForm" hidden>
     <select id="searchType" aria-label="검색 대상"><option value="channel">채널</option><option value="video">영상</option></select>
@@ -291,7 +251,7 @@
     <select id="popCat" title="분야"></select>
     <input type="text" id="myTopics" hidden placeholder="내 분야: 축구, 역사, 미스테리 (쉼표로)" title="키워드마다 최근 인기 영상을 찾아 섞습니다(키워드마다 검색 1회)">
     <label><input type="checkbox" id="noShorts"> 쇼츠 빼기</label>
-    <label title="이 앱에서 눌러 본 영상"><input type="checkbox" id="hideSeen"> 본 영상 빼기</label>
+    <label title="이 앱에서 YouTube로 열어 본 영상"><input type="checkbox" id="hideSeen"> 열어 본 영상 빼기</label>
     <label class="tasteToggle" title="기본 순서에서 👍 관심·구독함·👎 제외·눌러 본 영상으로 순서를 바꿉니다(10개 중 3개는 원래 순서)"><input type="checkbox"> 취향 반영 <small></small></label>
     <span style="margin-left:10px">정렬</span>
     <button data-psort="chart">기본</button>
@@ -313,13 +273,6 @@
 </main>
 <div id="undo" role="status" hidden></div>
 
-<dialog id="queueDialog" aria-labelledby="queueHeading">
-  <h2 id="queueHeading">재생 대기열</h2>
-  <div id="queueCurrent"></div>
-  <button id="queueStart" class="primary">첫 영상 재생</button>
-  <ol id="queueItems"></ol>
-  <form method="dialog" class="row"><button>닫기</button></form>
-</dialog>
 <dialog id="moreDlg" aria-labelledby="moreHead">
   <h2 id="moreHead">이 영상에서 더 찾기</h2>
   <p class="hint" id="moreSrc"></p>
@@ -407,15 +360,15 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=e5da07106733"></script>
-<script src="app/discover.js?v=e5da07106733"></script>
-<script src="app/youtube-api.js?v=e5da07106733"></script>
-<script src="app/demo-client.js?v=e5da07106733"></script>
-<script src="app/taste.js?v=e5da07106733"></script>
-<script src="app/sync.js?v=e5da07106733"></script>
-<script src="app/explore.js?v=e5da07106733"></script>
-<script src="app/gems.js?v=e5da07106733"></script>
-<script src="app/player.js?v=e5da07106733"></script>
+<script src="app/analyze.js?v=6a0676e84d3a"></script>
+<script src="app/discover.js?v=6a0676e84d3a"></script>
+<script src="app/youtube-api.js?v=6a0676e84d3a"></script>
+<script src="app/demo-client.js?v=6a0676e84d3a"></script>
+<script src="app/taste.js?v=6a0676e84d3a"></script>
+<script src="app/sync.js?v=6a0676e84d3a"></script>
+<script src="app/explore.js?v=6a0676e84d3a"></script>
+<script src="app/gems.js?v=6a0676e84d3a"></script>
+<script src="app/player.js?v=6a0676e84d3a"></script>
 <script>
 (() => {
   'use strict';
@@ -443,6 +396,8 @@
   if (state.pop.hideSeen == null) state.pop.hideSeen = true; // 예전 저장본에 없던 설정
   state.later ||= {};
   state.skipped ||= {};
+  const previousQueue = window.YTVideo.previousQueue(load(K.state + '-queue', []));
+  document.querySelector('[data-list="previous"]').hidden = !previousQueue.length;
   let library = 'later';
   const viewingLibrary = () => ['library', 'liked', 'blocked'].includes(tab);
   const lengthOK = video => E.fitsLength(video, state.lengthRange);
@@ -462,11 +417,34 @@
       l.querySelector('small').textContent = m.ready ? '(신호 ' + m.signals + '개)' : '(신호 ' + m.signals + '/' + T.READY + ', 모이면 반영)';
     });
   }
+  let lastSaved = localStorage.getItem(K.state);
   let lastMarks = S.snapshot(state); // 바뀐 채널·씨앗을 찾기 위한 직전 모습
+  function storeState() {
+    const text = JSON.stringify(state);
+    localStorage.setItem(K.state, text);
+    lastSaved = text;
+  }
+  // 탭이 잠들어 storage 알림이 늦는 경우에도 저장하기 직전에 다른 탭의 변경을 확인한다.
+  function readOtherTab(reconcile = false) {
+    if (demo) return;
+    const text = localStorage.getItem(K.state);
+    if (!text || text === lastSaved) return;
+    let other;
+    try { other = JSON.parse(text); } catch { return; }
+    if (!other || typeof other !== 'object') return;
+    lastSaved = text;
+    const { changed, needsSave } = S.mergeTabs(state, other);
+    lastMarks = S.snapshot(state);
+    if (reconcile && needsSave) storeState();
+    if (changed) { showQuota(); redrawInPlace(); }
+  }
+  window.addEventListener('storage', e => {
+    if (e.key === K.state && e.storageArea === localStorage) readOtherTab(true);
+  });
   const saveState = () => { // 예시 화면에서는 저장하지 않음
     if (demo) return;
     lastMarks = S.touch(state, lastMarks, Date.now());
-    save(K.state, state); syncSoon();
+    readOtherTab(); storeState(); syncSoon();
   };
 
   // ---- 기기 간 맞추기(비밀 Gist) ----
@@ -488,9 +466,9 @@
     const gist = S.makeGist({ token: c.token, gistId: c.gistId });
     const still = () => { const n = syncConf(); return !!n && n.token === c.token; };
     try {
-      const r = await S.syncOnce(gist, () => { state.searchUse = searchUse(); return state; }, () => !busy && !demo && still(), () => {
-        lastMarks = S.snapshot(state); save(K.state, state);
-        showQuota(); render();
+      const r = await S.syncOnce(gist, () => { readOtherTab(); state.searchUse = searchUse(); return state; }, () => !busy && !demo && still(), () => {
+        lastMarks = S.snapshot(state); storeState();
+        showQuota(); redrawInPlace();
       });
       if (r === 'later') syncAgain = still();
       else if (still()) save(K.sync, { token: c.token, gistId: gist.id, at: Date.now() });
@@ -505,7 +483,12 @@
   }
   // 다른 기기에서 바꾼 것을 받도록 화면으로 돌아올 때, 바꾼 것을 잃지 않도록 화면을 떠날 때 맞춘다
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') syncSoon(0); else if (syncTimer) { clearTimeout(syncTimer); syncTimer = 0; syncRun(); }
+    if (document.visibilityState === 'visible') {
+      readOtherTab(true); syncSoon(0);
+    } else {
+      rememberPlace();
+      if (syncTimer) { clearTimeout(syncTimer); syncTimer = 0; syncRun(); }
+    }
   });
   window.addEventListener('online', () => syncSoon(0));
 
@@ -603,7 +586,7 @@
       const added = state.cards.length - before.length;
       if (r.stopped && !added) setStatus(r.stopped, true);
       else setStatus(added ? '새 후보 ' + (before.length ? added + '개 더해 ' : '') + state.cards.length + '개' : (append ? '더 찾을 새 채널이 없습니다(오늘 검색한 분야는 다 봤습니다). 비율·최소 규모를 바꾸거나 검색에서 관심 채널을 추가해 보세요.' : '새 후보를 찾지 못했습니다. 비율·최소 규모를 바꾸거나 검색에서 관심 채널을 추가해 보세요.'));
-      tab = 'new'; renderTabs(); render();
+      if (tab === 'new') render();
     } catch (err) {
       setStatus(err.message || String(err), true);
       if (err.raw) { // Google이 보낸 오류 원문(키는 들어 있지 않음): 화면을 찍어 보내면 원인을 짚을 수 있다
@@ -619,20 +602,18 @@
   // ---- 카드 ----
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function ext(a, href) { a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
-  const playback = window.YTQueue.mount({
-    key: K.state + '-queue',
-    isDemo: () => demo,
-    onPlaying(v) {
-      markSeen(v.id, null, v);
-      for (const link of document.querySelectorAll('[data-video]')) {
-        if (link.dataset.video === v.id) link.closest('.pv')?.classList.add('seen');
-      }
-    }
-  });
+  function videoLink(v) {
+    return window.YTVideo.link(v, (video, link) => {
+      if (!viewingLibrary()) link.closest('.pv')?.classList.add('seen');
+      rememberPlace();
+      markSeen(video);
+    });
+  }
   const hue = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 
   function card(c) {
     const ch = c.channel, art = el('article', 'card');
+    art.dataset.channel = ch.id;
     const head = el('div', 'chead');
     const av = el('img', 'avatar'); av.alt = ''; av.loading = 'lazy'; av.referrerPolicy = 'no-referrer';
     if (ch.thumb) av.src = ch.thumb; else av.style.background = 'hsl(' + hue(ch.id) + ' 45% 55%)';
@@ -651,7 +632,7 @@
     const vids = el('div', 'vids');
     for (const v of c.videos || []) {
       if (tab === 'new' && (state.skipped[v.id]?.on || state.later[v.id]?.on)) continue;
-      const box = el('div', 'v'), a = playback.playButton({ ...v, channelId: ch.id, channelTitle: ch.title });
+      const box = el('div', 'v'), a = videoLink({ ...v, channelId: ch.id, channelTitle: ch.title });
       const th = el('div', 'thumb');
       if (v.thumb) { const im = el('img'); im.src = v.thumb; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; th.append(im); }
       else { const ph = el('div', 'ph'); ph.style.background = 'linear-gradient(135deg, hsl(' + hue(v.id) + ' 50% 45%), hsl(' + (hue(v.id) + 60) % 360 + ' 55% 30%))'; th.append(ph); }
@@ -682,10 +663,12 @@
         saveState();
         if (tab !== 'new') { render(); return; }
         // 새 후보: 고른 카드만 바로 치운다(목록을 다시 그리지 않아 보던 위치와 순서가 그대로)
+        const markedAt = state.marksAt?.[ch.id];
         const next = art.nextSibling;
         art.remove();
         if (!document.querySelector('#grid .card')) render();
         showUndo(ch.title + ' → ' + (list === 'known' ? '이미 알아요' : list === 'blocked' ? '제외' : '관심·구독함'), () => {
+          if (state.marksAt?.[ch.id] !== markedAt || state[list][ch.id]?.at !== meta.at) return;
           for (const k of Object.keys(prev)) { if (prev[k]) state[k][ch.id] = prev[k]; else delete state[k][ch.id]; }
           saveState();
           if (tab === 'new' && next && next.isConnected) next.before(art); else render();
@@ -731,7 +714,7 @@
   // rank 자리에 null이면 순위를 붙이지 않는다. note: 고른 이유
   function popCard(v, rank, note) {
     const a = el('div', 'v pv');
-    const link = playback.playButton(v);
+    const link = videoLink(v);
     if (!viewingLibrary() && state.seen[v.id]) a.classList.add('seen');
     const th = el('div', 'thumb');
     if (v.thumb) { const im = el('img'); im.src = v.thumb; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; th.append(im); }
@@ -752,24 +735,28 @@
     if (tasteOn()) { const tr = T.reasons(cardTaste || taste(), T.videoFeatures(v)); if (tr.length) meta.push('취향: ' + tr.join('·')); }
     a.append(link);
     if (v.channelId) a.append(ch, el('div', 'vm', meta.join(' · ')));
-    a.append(videoActions(v));
+    a.append(videoActions(v, true));
     return a;
   }
   // 인기 영상의 채널을 관심에 담기: 채널 정보(1단위)를 받아 채널 카드 모양으로 저장한다.
-  async function likeChannelFromVideo(v, btn) {
+  async function likeChannelFromVideo(v) {
     const id = v.channelId;
-    if (state.liked[id]) { delete state.liked[id]; saveState(); render(); return; }
-    btn.disabled = true;
+    if (state.liked[id]) { delete state.liked[id]; saveState(); redrawInPlace(); return; }
+    // 먼저 선택을 저장한다. 나중에 온 채널 정보가 그 사이의 제외·해제를 뒤집으면 안 된다.
+    const channel = popChannels.get(id) || { id, title: v.channelTitle || '채널', handle: '', thumb: '', subs: null, hiddenSubs: true, videoCount: 0 };
+    const card = { id, pool: 'same', reasons: [(tab === 'popular' ? '인기 영상' : '영상 발견') + '에서 담음'], channel, videos: [v] };
+    const mark = state.liked[id] = { title: channel.title, card, at: Date.now() };
+    delete state.blocked[id]; delete state.known[id];
+    saveState(); redrawInPlace();
+    if (popChannels.has(id) || keyMissing()) return;
     try {
-      const info = (await makeClient().channelsByIds([id]))[0] ||
-        { id, title: v.channelTitle || '채널', handle: '', thumb: '', subs: null, hiddenSubs: true, videoCount: 0 };
-      const c = { id, pool: 'same', reasons: [(tab === 'popular' ? '인기 영상' : '영상 발견') + '에서 담음'], channel: info, videos: [v] };
-      state.liked[id] = { title: info.title, card: c, at: Date.now() };
-      delete state.blocked[id]; delete state.known[id];
-      saveState(); showQuota();
-      render();
-    } catch (err) { setStatus(err.message || String(err), true); }
-    btn.disabled = false;
+      const info = (await makeClient().channelsByIds([id]))[0];
+      if (info && state.liked[id] === mark) {
+        mark.card.channel = info; mark.title = info.title; saveState();
+        if (tab === 'liked') redrawInPlace();
+      }
+    } catch { /* 관심 표시는 그대로 둔다. */ }
+    finally { showQuota(); }
   }
   // 인기 영상의 채널 빼기: 그 채널 영상을 바로 숨긴다(목록을 다시 그리지 않아 보던 위치 유지).
   async function blockChannelFromVideo(v, list = 'blocked') {
@@ -779,28 +766,32 @@
       channel: { id, title, handle: '', thumb: '', subs: null, hiddenSubs: true, videoCount: 0 }, videos: [v] } };
     delete state[list === 'known' ? 'blocked' : 'known'][id]; state[list][id] = meta; delete state.liked[id]; delete state.subscribed[id];
     saveState();
+    const markedAt = state.marksAt?.[id];
     const nodes = [...document.querySelectorAll('#grid .pv')].filter(n => n.dataset.ch === id && !n.hidden);
-    if (tab === 'new') render();
+    if (list === 'known') redrawInPlace();
+    else if (tab === 'new') render();
     else if (!viewingLibrary()) nodes.forEach(n => { n.hidden = true; });
     showUndo(title + (list === 'known' ? ' → 이미 알아요' : ' → 제외'), () => {
+      if (state[list][id]?.at !== meta.at || state.marksAt?.[id] !== markedAt) return;
       for (const k of Object.keys(prev)) { if (prev[k]) state[k][id] = prev[k]; else delete state[k][id]; }
       saveState(); nodes.forEach(n => { n.hidden = false; });
-      if (tab === 'new' || (nodes.length && !nodes[0].isConnected)) render();
+      if (list === 'known') redrawInPlace();
+      else if (tab === 'new' || (nodes.length && !nodes[0].isConnected)) render();
     });
+    if (keyMissing()) return;
     try { // 「제외」 탭에 보일 채널 정보(1단위). 못 받아도 제외는 그대로다.
       const info = (await makeClient().channelsByIds([id]))[0];
       if (info && state[list][id] === meta) { meta.card.channel = info; meta.title = info.title; saveState(); showQuota(); if (tab === 'blocked') render(); }
     } catch (_) { /* 제외는 이미 저장됨 */ }
   }
-  // 본 영상: 눌러 본 영상 ID와 시각(최근 5000개까지). 지금 화면에선 흐리게, 다음에 그릴 때 「본 영상 빼기」면 뺀다.
-  function markSeen(id, node, v) {
+  // YouTube에 열기를 요청한 기록이다. 실제 시청 시간이나 완료 여부는 추정하지 않는다.
+  function markSeen(v) {
+    const id = v.id;
     state.seen[id] = Date.now();
-    if (v) { // 본 영상의 특징(분야·길이·제목 단어·채널)을 취향 학습에 약하게(0.3) 쓴다. 최근 300개.
-      state.seenF = (state.seenF || []).filter(x => x.id !== id).concat([{ id, f: T.videoFeatures(v) }]).slice(-300);
-    }
+    state.seenF = state.seenF.filter(x => x.id !== id).concat([{ id, f: T.videoFeatures(v) }]).slice(-300);
     const ids = Object.keys(state.seen);
     if (ids.length > 5000) ids.sort((a, b) => state.seen[a] - state.seen[b]).slice(0, ids.length - 5000).forEach(x => delete state.seen[x]);
-    saveState(); if (node) node.classList.add('seen');
+    saveState();
   }
   // 걸러낸 뒤(쇼츠·👎·본 영상·중복) 보이는 영상 수
   const popShown = list => {
@@ -864,7 +855,16 @@
       const mb = moreButton(p.cat === 'mine' ? '더 보기 (키워드마다 +50개, 검색 ' + n + '회부터)' : p.period !== 'chart' ? '더 보기 (+50개, 검색 1~3회)' : p.cat === 'all' ? '더 보기 (분야마다 +50개, 약 14단위)' : '더 보기 (+50개, 1~4단위)',
         () => { popCache.set(k, { loading: true, pages: got.pages + 1, target: shown.length + 50 }); renderPopular(); });
       grid.append(mb);
-      autoMore(mb);
+      // 화면 복원을 위한 스크롤만으로 다음 검색을 시작하지 않는다.
+      if (restoringPage) {
+        const enable = () => {
+          window.removeEventListener('wheel', enable);
+          window.removeEventListener('touchmove', enable);
+          if (mb.isConnected) autoMore(mb);
+        };
+        window.addEventListener('wheel', enable, { passive: true });
+        window.addEventListener('touchmove', enable, { passive: true });
+      } else autoMore(mb);
     }
   }
   // 스크롤이 끝(「더 보기」 버튼)에 닿으면 저절로 누른다. 받는 중이거나 탭을 떠나면 멈춘다.
@@ -999,7 +999,10 @@
     grid.className = state.columns ? 'grid vgrid custom' : 'grid vgrid';
     grid.replaceChildren();
     $('notes').textContent = '';
-    const rows = Object.entries(state[library]).filter(([, mark]) => mark.on).sort((a, b) => b[1].at - a[1].at);
+    const rows = library === 'previous'
+      ? previousQueue.map(video => [video.id, { video }])
+      : Object.entries(state[library]).filter(([, mark]) => mark.on).sort((a, b) => b[1].at - a[1].at);
+    if (library === 'previous') $('notes').textContent = '이 기기에 남은 목록입니다. 다른 기기에서도 보려면 🔖로 담으세요.';
     const videos = [], missing = [];
     for (const [id, mark] of rows) {
       if (!mark.video && library === 'likedV') missing.push(id);
@@ -1033,7 +1036,7 @@
     } finally { showQuota(); }
   }
 
-  function videoActions(v) {
+  function videoActions(v, showKnown = false) {
     const row = el('div', 'quick');
     function button(icon, label, action) {
       const b = el('button', null, icon);
@@ -1075,18 +1078,28 @@
         b.onclick = () => { dlg.close(); action(b); };
         dlg.append(b);
       };
-      add('YouTube에서 열기', () => window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(v.id), '_blank', 'noopener'));
       if (v.channelId) {
         add('이 영상에서 더 찾기', () => openMore(v));
-        add(state.liked[v.channelId] ? '관심 채널 해제' : '관심 채널에 추가', b => likeChannelFromVideo(v, b));
-        add('이미 알아요', () => blockChannelFromVideo(v, 'known'));
+        add(state.liked[v.channelId] ? '관심 채널 해제' : '관심 채널에 추가', () => likeChannelFromVideo(v));
         add('채널 제외', () => blockChannelFromVideo(v));
       }
       add('닫기', () => {});
       dlg.showModal();
     });
     row.lastElementChild.classList.add('menu');
-    row.append(playback.button(v));
+    // 채널 카드에는 채널별로 하나씩 이미 표시한다.
+    if (showKnown && v.channelId) {
+      const id = v.channelId, active = !!state.known[id];
+      row.classList.add('with-known');
+      const known = button(active ? '✓ 이미 알아요' : '이미 알아요', active ? '이미 알아요 취소' : '이미 알아요', () => {
+        if (!state.known[id]) return blockChannelFromVideo(v, 'known');
+        delete state.known[id];
+        saveState(); redrawInPlace();
+      });
+      known.classList.add('known');
+      known.title = active ? '이 채널의 이미 알아요 표시 취소' : '이 채널을 추천에서 숨기기 · 취향에 영향 없음';
+      known.setAttribute('aria-pressed', String(active));
+    }
     return row;
   }
 
@@ -1144,7 +1157,13 @@
     setStatus(exMsg || text, exErr);
     if (vids.length && !keyMissing()) fillSubs(makeClient(), vids);
   }
-  document.querySelectorAll('#exploreBar button').forEach(b => b.onclick = () => { X.mode = b.dataset.mode; scrollTo(0, 0); exErr = false; if (!exBusy) exMsg = ''; saveState(); render(); });
+  document.querySelectorAll('#exploreBar button').forEach(b => b.onclick = () => {
+    rememberPlace();
+    const same = X.mode === b.dataset.mode;
+    X.mode = b.dataset.mode; exErr = false;
+    if (!exBusy) exMsg = '';
+    render(); restorePosition(same ? null : positions.get(viewKey()));
+  });
 
   // 한 번에 하나만. 막히거나 오류가 나도 보던 목록은 그대로 둔다(work가 다 끝난 뒤에만 X를 바꾼다).
   async function explore(work) {
@@ -1189,7 +1208,7 @@
     const r = await G.refresh(makeClient(), X.track, Date.now());
     tracking = false; trackTry = r.failed ? Date.now() : 0; trackMsg = r.failed ? '조회수를 다시 재지 못했습니다(이전 기록은 그대로): ' + r.failed : '';
     saveState(); showQuota();
-    if (tab === 'explore' && ['gems', 'feed'].includes(X.mode) && !exBusy) render();
+    if (tab === 'explore' && ['gems', 'feed'].includes(X.mode) && !exBusy) redrawInPlace();
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshTrack(); });
   const moreLift = () => explore(async (client, say) => {
@@ -1294,12 +1313,12 @@
     }
     let list;
     // 이미 고른 채널(관심·구독함·제외)은 새 후보에 보이지 않는다
-    if (tab === 'new') list = (state.cards || []).filter(c => c && !D.markedChannel(state, c.id));
+    if (tab === 'new') list = (state.cards || []).filter(c => c && !D.markedChannel(state, c.id)).map(D.recommendationCard).filter(Boolean);
     else if (tab === 'liked') list = Object.values(Object.assign({}, state.liked, state.subscribed)).sort((a, b) => b.at - a.at).map(m => m.card);
     else list = Object.values({ ...state.blocked, ...state.known }).sort((a, b) => b.at - a.at).map(m => m.card);
     $('notes').textContent = tab === 'new' ? (state.notes || []).join(' ') : '';
     if (!list.length && tab === 'new' && (state.cards || []).length) {
-      grid.append(el('div', 'empty', '찾은 후보를 다 골랐습니다.'));
+      grid.append(el('div', 'empty', '표시할 새 채널이 없습니다.'));
       if (!busy) grid.append(moreButton(moreLabel(), () => run(true)));
       return;
     }
@@ -1330,18 +1349,102 @@
   renderSort();
   document.querySelectorAll('.tasteToggle input').forEach(i => i.onchange = () => { state.tasteOn = i.checked; saveState(); render(); });
 
+  // 현재 브라우저 탭 안에서만 위치를 기억한다. 다른 기기나 새 탭은 발견 전체로 시작한다.
+  const placeKey = K.state + '-place';
+  let place = {};
+  try { place = JSON.parse(sessionStorage.getItem(placeKey)) || {}; } catch { /* 저장을 막은 브라우저 */ }
+  const positions = new Map(Object.entries(place.positions || {}));
+  const viewKey = () => tab === 'explore' ? tab + '/' + X.mode : viewingLibrary() ? 'library/' + library : tab;
+  const topBar = document.querySelector('.sticky-controls');
+  function position() {
+    const y = Math.max(0, scrollY);
+    const anchors = [];
+    if (y > 0) {
+      const top = topBar.getBoundingClientRect().bottom;
+      for (const item of $('grid').children) {
+        if (item.hidden) continue;
+        const id = item.dataset.channel || item.querySelector('[data-video]')?.dataset.video;
+        if (!id) continue;
+        const rect = item.getBoundingClientRect();
+        if (rect.bottom <= top) continue;
+        // 열어 본 영상이나 제외한 채널이 빠지면 바로 옆 또는 다음 줄을 기준으로 삼는다.
+        anchors.push({ id, offset: rect.top - top });
+        if (anchors.length === 4) break;
+      }
+    }
+    return { y, anchors };
+  }
+  function restorePosition(pos) {
+    let y = pos?.y || 0;
+    if (pos?.anchors?.length) {
+      const cards = new Map();
+      for (const item of $('grid').children) {
+        if (!item.hidden) cards.set(item.dataset.channel || item.querySelector('[data-video]')?.dataset.video, item);
+      }
+      const anchor = pos.anchors.find(a => cards.has(a.id));
+      if (anchor) y = scrollY + cards.get(anchor.id).getBoundingClientRect().top - topBar.getBoundingClientRect().bottom - anchor.offset;
+    }
+    scrollTo(0, y);
+    previousY = scrollY; // 돌아오는 동작으로 자동 검색하지 않는다.
+  }
+  function rememberPlace() {
+    if (demo) return;
+    const pos = position();
+    positions.set(viewKey(), pos);
+    const snapshot = { tab, mode: X.mode, library, positions: Object.fromEntries(positions) };
+    // 앱 전환 중 탭이 다시 로드돼도 검색을 재요청하지 않는다. 현재 탭을 닫으면 함께 사라진다.
+    if (tab === 'search' && searchResults.length) {
+      snapshot.search = { type: $('searchType').value, query: $('searchQuery').value, results: searchResults, message: searchMessage };
+    }
+    if (tab === 'popular') {
+      const key = popKey(), page = popCache.get(key);
+      if (page?.list) snapshot.popular = { key, page };
+    }
+    try { sessionStorage.setItem(placeKey, JSON.stringify(snapshot)); }
+    catch { try { sessionStorage.removeItem(placeKey); } catch { /* 메모리에만 유지 */ } }
+  }
+  function redrawInPlace() {
+    const pos = position();
+    render();
+    restorePosition(pos);
+  }
+  function resumePlace() {
+    if (!place.positions) return;
+    if (place.tab === 'popular') {
+      const result = place.popular;
+      if (keyMissing() || !result?.page?.list || result.key !== popKey()) return;
+      popCache.set(result.key, result.page);
+    } else if (place.tab === 'search') {
+      const result = place.search;
+      if (!result?.results?.length) return;
+      $('searchType').value = result.type;
+      $('searchQuery').placeholder = result.type === 'channel' ? '채널명 또는 @핸들' : '영상 제목 또는 검색어';
+      $('searchQuery').value = result.query;
+      searchResults = result.results;
+      searchMessage = result.message;
+    } else if (!['explore', 'new', 'library', 'liked', 'blocked'].includes(place.tab)) return;
+    if ([...$('exploreBar').querySelectorAll('[data-mode]')].some(b => b.dataset.mode === place.mode) &&
+        (place.mode !== 'more' || X.more)) X.mode = place.mode;
+    if ([...$('libraryBar').querySelectorAll('[data-list]')].some(b => b.dataset.list === place.library && !b.hidden)) library = place.library;
+    tab = place.tab;
+  }
+  window.addEventListener('pagehide', rememberPlace);
+
   function renderTabs() {
     const active = viewingLibrary() ? 'library' : tab;
     document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === active));
   }
-  function switchTab(next) {
+  function switchTab(next, list) {
+    rememberPlace();
+    const oldKey = viewKey();
+    if (list) library = list;
     tab = next === 'library' && ['liked', 'blocked'].includes(library) ? library : next;
-    setStatus(''); renderTabs(); render(); scrollTo(0, 0);
+    setStatus(''); renderTabs(); render();
+    restorePosition(oldKey === viewKey() ? null : positions.get(viewKey()));
   }
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   document.querySelectorAll('[data-list]').forEach(b => b.onclick = () => {
-    library = b.dataset.list;
-    switchTab('library');
+    switchTab('library', b.dataset.list);
   });
 
   // ---- 설정 ----
@@ -1389,6 +1492,8 @@
     $('filterDlg').showModal();
   };
   $('filterDlg').onclose = () => {
+    if ((state.lengthRange || '') === $('lengthRange').value && String(state.columns || '') === $('columns').value &&
+        (state.continuous !== false) === $('continuous').checked) return;
     state.lengthRange = $('lengthRange').value;
     state.columns = $('columns').value;
     state.continuous = $('continuous').checked;
@@ -1404,7 +1509,7 @@
     $('settings').close(); showQuota(); render(); setStatus(v ? '키를 저장했습니다.' : '');
   };
   $('keyClear').onclick = () => { localStorage.removeItem(K.key); $('keyInput').value = ''; setStatus('키를 지웠습니다.'); };
-  $('demoBtn').onclick = () => { demo = true; playback.demo(); $('settings').close(); showQuota(); switchTab('explore'); X.mode = 'feed'; loadFeed(); };
+  $('demoBtn').onclick = () => { demo = true; $('settings').close(); showQuota(); switchTab('explore'); X.mode = 'feed'; loadFeed(); };
   let pendingSubs = [], importRequest = 0;
   $('subFile').onchange = async event => {
     const file = event.target.files[0], request = ++importRequest;
@@ -1462,10 +1567,17 @@
   // 키를 이 주소에서만 쓰도록 제한하는 규칙(설정 창 안내용)
   $('siteRule').textContent = /^https?:$/.test(location.protocol) ? location.origin + '/*' : '(웹 주소에서 열면 표시)';
 
+  resumePlace();
+  let restoringPage = positions.has(viewKey());
   showRatio(); renderTabs(); render(); showQuota();
   if (localStorage.getItem(K.key)) askPersist();
   syncSoon(0); refreshTrack();
-  if (!localStorage.getItem(K.key)) setStatus('처음이면 「설정」에서 API 키를 넣거나 「예시로 보기」를 눌러 보세요.');
+  if (!localStorage.getItem(K.key) && !$('grid').querySelector('.pv, .card')) setStatus('처음이면 「설정」에서 API 키를 넣거나 「예시로 보기」를 눌러 보세요.');
+  if (restoringPage) {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    restorePosition(positions.get(viewKey()));
+    restoringPage = false;
+  }
 })();
 </script>
 </body>

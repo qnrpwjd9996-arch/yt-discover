@@ -173,6 +173,68 @@
   }
   // 쇼츠: 3분 이하(길이를 모르면 쇼츠로 보지 않음) 또는 제목에 #shorts
   function isShort(v) { const s = seconds(v.duration); return (s > 0 && s <= 180) || /#shorts?\b/i.test(v.title || ''); }
+  // 음악 카테고리 전체나 긴 영상 전체를 거르지 않고 제목의 형식 표시를 확인한다.
+  const stage = /\b(?:live|cover|performance|concert)\b|라이브|커버|콘서트|공연\s*실황/i;
+  function isMusicVideo(title, music) {
+    if (/\bofficial\s+(?:music\s*video|m\/?v)\b|공식\s*뮤(?:직\s*비디오|비)/i.test(title)) return true;
+    if (stage.test(title)) return false;
+    return /\bm\/v\b|\bmusic\s*video\b|뮤직\s*비디오|뮤비|(?:^|[[(])\s*mv\b/i.test(title) ||
+      /\bMV\s*$/.test(title) || (music && /\b(?:mv|official video)\b/i.test(title));
+  }
+
+  function isListeningMix(title, music) {
+    if (/노동요|(?:노래|음악|팝송|명곡|OST)\s*모음|작업용\s*(?:음악|브금|BGM)/i.test(title)) return true;
+    if (/(?:^|[^\p{L}])플리(?![\p{L}])|플레이\s*리스트|\bplay\s*list\b/iu.test(title) &&
+        !/만들기|사용법|설정|추가|삭제|재생목록|\bhow to\b/i.test(title)) return true;
+    if (/\b(?:lo[- ]?fi|bgm)\b.*\b(?:radio|beats|study|mix)\b/i.test(title)) return true;
+
+    const repeat = /무한\s*(?:반복|재생|루프)|한\s*곡\s*반복|(?:반복|연속)\s*재생|\b(?:on repeat|looped|infinite loop)\b/i;
+    if (repeat.test(title) || /\d+\s*(?:시간|분|회|번)\s*(?:연속\s*)?(?:반복|듣기|루프)/i.test(title)) return true;
+
+    const sounds = /빗소리|파도\s*소리|장작\s*소리|자연의?\s*소리|\b(?:rain|ocean|asmr)\b/i.test(title);
+    const tunes = /음악|노래|팝송|발라드|재즈|명곡|브금|로파이|\b(?:music|songs?|bgm|lo[- ]?fi|jazz|k-?pop)\b/i.test(title);
+    const long = /\d+\s*(?:시간|hours?\b|hrs?\b|h\b)|24\s*\/\s*7/i.test(title);
+    if (long && (sounds || /\b(?:loop|repeat)\b/i.test(title))) return true;
+    if (long && (music || tunes) && !stage.test(title) && !/다큐|투어|\bdocumentary\b/i.test(title)) return true;
+
+    if (/(?:수면|숙면|잠들기|잠잘\s*때)/.test(title) && (sounds || tunes || /ASMR/i.test(title))) return true;
+    if (/수면\s*(?:용|유도|동화|명상)|숙면\s*(?:유도|명상)|잠잘\s*때\s*(?:듣|틀)|잠이?\s*(?:솔솔\s*)?오는\s*(?:음악|소리|동화)|백색\s*소음|자장가/.test(title)) return true;
+    return /\b(?:sleep(?:ing)?\s+(?:music|sounds?|asmr|meditation|stories)|(?:music|sounds?|asmr)\s+for\s+(?:deep\s+)?sleep|white noise|lullab(?:y|ies))\b/i.test(title);
+  }
+
+  // 추천에서만 제외한다. 직접 검색과 보관함에서는 같은 영상을 계속 열 수 있다.
+  const isTopicChannel = name => /\s[-–—]\s*(?:topic|주제)\s*$/iu.test(name || '');
+  function isMusicTrack(v, channelName) {
+    const channel = v.channelTitle || channelName || '';
+    if (v.autoAudio || isTopicChannel(channel)) return true;
+    const title = String(v.title || '').normalize('NFKC').trim();
+    if (/\b(?:reaction|review|interview|behind the scenes|making of|explained|tutorial)\b|리액션|리뷰|인터뷰|비하인드|메이킹|촬영기|제작기|제작\s*과정|분석|해설|만드는\s*법|설정\s*방법/i.test(title)) return false;
+    if (/\b(?:official\s+(?:audio|visuali[sz]er)|audio\s+only|(?:official\s+)?lyrics?\s+video)\b|공식\s*음원|가사\s*영상/i.test(title)) return true;
+    const music = String(v.categoryId) === '10';
+    if (isMusicVideo(title, music) || isListeningMix(title, music)) return true;
+    const promo = /\b(?:trailer|teaser)\b|트레일러|티저|예고편/i.test(title);
+    if (!promo && /\blive\b|라이브|콘서트|공연\s*실황|제작\s*과정|만드는\s*법|쓰는\s*법/i.test(title)) return false;
+    // 제목의 형식 표지만 판별해 음원 제작이나 작사 관련 영상을 남긴다.
+    const audioTag = /[[(]\s*(?:(?:official|한글|한글자막)\s+)?(?:audio|lyrics?|visuali[sz]er|가사|음원)\s*[\])]/i;
+    if (music && (audioTag.test(title) || /(?:\s|^)(?:audio|lyrics?|visuali[sz]er|가사|음원)$/i.test(title))) return true;
+
+    // 신곡 예고편은 음악 분야 또는 발매 단서가 있을 때만 거른다.
+    if (!promo) return false;
+    if (['1', '20'].includes(String(v.categoryId)) || /영화|게임|드라마|\b(?:film|movie|gameplay)\b/i.test(title)) return false;
+    const release = /\b(?:album|single|m\/?v|music video)\b|신곡|앨범|싱글|뮤직비디오|컴백/i.test(title);
+    const label = /\b(?:entertainment|music|records|labels)\b|엔터테인먼트/i.test(channel);
+    return music || release || (label && /["'“‘「『].+["'”’」』]/.test(title));
+  }
+
+  // 이전에 저장된 채널 후보도 같은 조건으로 다시 표시한다. 보관된 원본은 건드리지 않는다.
+  function recommendationCard(card) {
+    if (!card || isTopicChannel(card.channel?.title)) return null;
+    if (!card.videos?.length) return card;
+    const videos = card.videos.filter(v => !isMusicTrack(v, card.channel?.title));
+    if (!videos.length) return null;
+    return videos.length === card.videos.length ? card : { ...card, videos };
+  }
+
   // 시간당 조회수(올린 지 1시간 미만은 1시간으로)
   function viewsPerHour(v, now) { return (v.views || 0) / Math.max(1, ((now || Date.now()) - v.publishedAt) / 3600e3); }
   // 내 분야 키워드: 쉼표·줄바꿈으로 나눠 중복 없이 최대 8개
@@ -191,7 +253,7 @@
   function arrangePopular(list, o) {
     const p = Object.assign({ sort: 'chart', noShorts: false, blocked: {}, seen: {}, hideSeen: false, now: Date.now() }, o || {});
     const dup = new Set();
-    let out = list.filter(v => v && !dup.has(v.id) && dup.add(v.id) && !markedChannel(p, v.channelId) && !(p.noShorts && isShort(v)) &&
+    let out = list.filter(v => v && !dup.has(v.id) && !isMusicTrack(v) && dup.add(v.id) && !markedChannel(p, v.channelId) && !(p.noShorts && isShort(v)) &&
       !(p.hideSeen && p.seen[v.id]));
     const key = { views: v => v.views || 0, rate: v => viewsPerHour(v, p.now), new: v => v.publishedAt }[p.sort];
     if (key) out = out.slice().sort((a, b) => key(b) - key(a));
@@ -350,7 +412,9 @@
             break;
           }
           const why = (kind === 'same' ? (t.taste ? '👍 채널 단어 · ' : '') : '새 분야 · ') + '「' + t.q + '」 ' + ORDER_WORD[t.order || 'viewCount'];
-          vids.forEach((v, i) => pool.add(v.channelId, kind, Math.max(0.5, 2 - i * 0.08), why));
+          vids.forEach((v, i) => {
+            if (!isTopicChannel(v.channelTitle)) pool.add(v.channelId, kind, Math.max(0.5, 2 - i * 0.08), why);
+          });
       }
       const need = o.count - cards.length;
       const cands = [...pool.map.values()].filter(c => !done.has(c.id) && !excluded(c.id));
@@ -365,7 +429,7 @@
       const detailed = [];
       for (const c of pre) {
         const info = infoById.get(c.id);
-        if (!info || / - Topic$/.test(info.title)) continue;
+        if (!info || isTopicChannel(info.title)) continue;
         if (!info.hiddenSubs && info.subs < o.minSubs) continue;
         if (info.videoCount === 0) continue;
         // 규모가 클수록 위로(같은 연결 점수면 큰 채널 먼저). 구독자 숨김은 중간값.
@@ -384,7 +448,7 @@
       const vids = first.length ? await client.videos([].concat(...recentIds.values())) : [];
       const vidById = new Map(vids.map(v => [v.id, v]));
       for (const c of first) {
-        const recent = (recentIds.get(c.id) || []).map(id => vidById.get(id)).filter(Boolean);
+        const recent = (recentIds.get(c.id) || []).map(id => vidById.get(id)).filter(v => v && !isMusicTrack(v, c.info.title));
         if (!recent.length || o.now - recent[0].publishedAt > 90 * DAY) continue;
         const med = medianViews(recent);
         if (med < o.minViews) { lowViews++; continue; } // 구독자는 많아도 요즘 영상이 안 보이는 채널
@@ -447,5 +511,5 @@
   }
 
   return { DEFAULT_SEEDS, SAME_TOPICS, NEW_INTERESTS, GENRES, ORDERS, extractChannelRefs, historyChannels, matchSeed,
-    markedChannel, subscriptionRows, pickTopics, mix, engagement, popularity, medianViews, extraSearches, isLimit, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, viewsPerHour, arrangePopular, mergeRoundRobin, parseTopics, koCount, timeAgo, duration, normName };
+    markedChannel, subscriptionRows, pickTopics, mix, engagement, popularity, medianViews, extraSearches, isLimit, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, isTopicChannel, isMusicTrack, recommendationCard, viewsPerHour, arrangePopular, mergeRoundRobin, parseTopics, koCount, timeAgo, duration, normName };
 });

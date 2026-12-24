@@ -21,7 +21,7 @@
   const formatsOf = v => FORMATS.filter(f => f.re.test(v.title || '')).map(f => f.q);
 
   // 새로 보여 줄 수 있는 영상: 고른 채널(관심·구독함·제외·이미 알아요)과 본 영상은 뺀다
-  const fresh = (state, v) => !!v && !!v.channelId && !D.markedChannel(state, v.channelId) && !(state.seen || {})[v.id] && !state.skipped?.[v.id]?.on && !state.later?.[v.id]?.on;
+  const fresh = (state, v) => !!v && !!v.channelId && !D.isMusicTrack(v) && !D.markedChannel(state, v.channelId) && !(state.seen || {})[v.id] && !state.skipped?.[v.id]?.on && !state.later?.[v.id]?.on;
 
   // ---- ① 이 채널에서 유독 뜬 영상 ----
   const MIN_SAMPLE = 5, MAX_SAMPLE = 10;
@@ -70,7 +70,7 @@
     for (const t of liftTopics(o.tasteQueries, o.index, o.maxSearches)) {
       progress('검색 중: ' + t.q);
       try {
-        (await client.searchVideoPage(t.q, { publishedAfter: after, order: t.order })).list.forEach(x => found.add(x.channelId));
+        (await client.searchVideoPage(t.q, { publishedAfter: after, order: t.order })).list.forEach(x => { if (!D.isTopicChannel(x.channelTitle)) found.add(x.channelId); });
         index++;
       } catch (e) { if (!D.isLimit(e)) throw e; stopped = e.message; break; }
     }
@@ -78,7 +78,7 @@
     const ids = [...found].filter(id => !skip.has(id) && !D.markedChannel(state, id)).slice(0, o.maxChannels);
     const list = [];
     const one = async id => {
-      const ups = await channelUploads(client, id);
+      const ups = (await channelUploads(client, id)).filter(v => !D.isMusicTrack(v));
       let best = null;
       for (const v of ups) {
         const age = o.now - v.publishedAt;

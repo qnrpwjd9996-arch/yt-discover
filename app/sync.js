@@ -94,7 +94,7 @@
     return Math.max((p.marksAt || {})[id] || 0, ...LISTS.map(l => ((p[l] || {})[id] || {}).at || 0));
   }
   /** 두 묶음을 합친다(순서를 바꿔도 결과가 같다). */
-  function merge(a, b) {
+  function merge(a, b, { local = false } = {}) {
     const out = { v: VERSION, marksAt: {}, seedsAt: {}, seeds: [], seen: {}, seenF: [], liked: {}, subscribed: {}, blocked: {}, known: {} };
     out.searchUse = mergeUse(a.searchUse, b.searchUse);
     const ids = new Set();
@@ -134,7 +134,7 @@
         }
       }
       const sorted = [...marks].sort(([aId, x], [bId, y]) => y.at - x.at || aId.localeCompare(bId));
-      out[key] = Object.fromEntries(key === 'likedV' ? sorted.slice(0, MAX_LIKEDV) : sorted);
+      out[key] = Object.fromEntries(!local && key === 'likedV' ? sorted.slice(0, MAX_LIKEDV) : sorted);
     }
     out.seenF = [...f.values()].sort((x, y) => (out.seen[x.id] || 0) - (out.seen[y.id] || 0) || (x.id < y.id ? -1 : 1)).slice(-MAX_SEENF);
     return out;
@@ -150,6 +150,16 @@
     const pos = s => order.has(seedKey(s)) ? order.get(seedKey(s)) : 1e6;
     for (const k of ['marksAt', 'seedsAt', 'seen', 'seenF', 'shownAt', 'likedV', 'later', 'skipped', 'searchUse'].concat(LISTS)) state[k] = merged[k];
     state.seeds = merged.seeds.map(s => Object.assign({}, old.get(seedKey(s)), s)).sort((x, y) => pos(x) - pos(y));
+  }
+
+  // 같은 브라우저의 다른 탭에서 바꾼 표시를 받는다. 기기 안에서는 원래 카드 정보를 유지한다.
+  // 두 탭이 동시에 썼으면 상대 저장본에 빠진 변경이 있을 때만 한 번 더 저장한다.
+  function mergeTabs(state, other) {
+    const merged = merge(state, other, { local: true });
+    const marks = payload(merged);
+    const changed = !same(marks, payload(state));
+    if (changed) apply(state, merged);
+    return { changed, needsSave: !same(marks, payload(other)) };
   }
 
   // ---- GitHub Gist ----
@@ -229,7 +239,7 @@
     return { changed, sent };
   }
 
-  const api = { FILE, addUse, countUse, payload, snapshot, touch, merge, same, apply, makeGist, syncOnce, SyncError };
+  const api = { FILE, addUse, countUse, payload, snapshot, touch, merge, same, apply, mergeTabs, makeGist, syncOnce, SyncError };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.YTSync = api;
 })(typeof self !== 'undefined' ? self : this);
