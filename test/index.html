@@ -360,15 +360,15 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=6a0676e84d3a"></script>
-<script src="app/discover.js?v=6a0676e84d3a"></script>
-<script src="app/youtube-api.js?v=6a0676e84d3a"></script>
-<script src="app/demo-client.js?v=6a0676e84d3a"></script>
-<script src="app/taste.js?v=6a0676e84d3a"></script>
-<script src="app/sync.js?v=6a0676e84d3a"></script>
-<script src="app/explore.js?v=6a0676e84d3a"></script>
-<script src="app/gems.js?v=6a0676e84d3a"></script>
-<script src="app/player.js?v=6a0676e84d3a"></script>
+<script src="app/analyze.js?v=fbb75ab0a029"></script>
+<script src="app/discover.js?v=fbb75ab0a029"></script>
+<script src="app/youtube-api.js?v=fbb75ab0a029"></script>
+<script src="app/demo-client.js?v=fbb75ab0a029"></script>
+<script src="app/taste.js?v=fbb75ab0a029"></script>
+<script src="app/sync.js?v=fbb75ab0a029"></script>
+<script src="app/explore.js?v=fbb75ab0a029"></script>
+<script src="app/gems.js?v=fbb75ab0a029"></script>
+<script src="app/player.js?v=fbb75ab0a029"></script>
 <script>
 (() => {
   'use strict';
@@ -574,7 +574,7 @@
       const client = makeClient();
       if (demo && !state.seeds.length) state.seeds = [{ name: '예시 씨앗 1' }, { name: '예시 씨앗 2' }];
       const r = await D.runDiscovery(client, state, {
-        ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, extraRounds: 2, extraSearches: D.extraSearches(searchLeft()), tasteQueries: state.tasteOn ? T.queries(taste(), 12) : [], exclude: append ? new Set((state.cards || []).map(c => c.id)) : undefined, watched: new Map(h ? h.watched : []),
+        ratio: state.ratio / 10, count: 40, minSubs: state.minSubs, extraRounds: 2, extraSearches: D.extraSearches(searchLeft()), tasteQueries: tasteQ(), exclude: append ? new Set((state.cards || []).map(c => c.id)) : undefined, watched: new Map(h ? h.watched : []),
         onProgress: t => { setStatus(t + '…'); showQuota(); },
       });
       state.seeds = r.seeds; Object.assign(state, r.stateUpdate);
@@ -916,7 +916,7 @@
   const ymd = ms => new Date(ms).toLocaleDateString('ko-KR');
   // 남은 검색 안에서만. 세는 값이 실제와 다를 수 있어 한 번은 물어본다(다 썼으면 YouTube가 알려 준다)
   const budget = n => Math.max(1, Math.min(n, searchLeft()));
-  const tasteQ = () => tasteOn() ? T.queries(taste(), 12) : [];
+  const tasteQ = () => tasteOn() ? D.recommendationQueries(T.queries(taste(), 36)).slice(0, 12) : [];
   const keyMissing = () => !demo && !localStorage.getItem(K.key);
   const FIVE_LABEL = { taste: '취향', start: '여러 분야', form: '다른 형식', near: '익숙한 주제', fun: '낯선 주제', new: '새 분야' };
   const statsText = log => { const s = E.fiveStats(log, state); return '지금까지 ' + log.length + '묶음 ' + s.total + '편: 열어 봄 ' + s.opened + ' · 좋아요 ' + s.liked + ' · 앞 묶음과 겹친 채널 ' + s.repeats; };
@@ -1147,7 +1147,7 @@
       $('notes').textContent = trackMsg;
       action = moreButton((X.gems ? '다른 5편' : '묻힌 명작 찾기') + ' (검색 최대 ' + budget(7) + '회)', drawGems);
     } else if (X.more) {
-      vids = X.more.list.filter(show);
+      vids = X.more.list.filter(v => E.fresh(state, v, X.more.q) && lengthOK(v));
       vids.forEach(v => grid.append(popCard(v, null)));
       text = '「' + X.more.src.title + '」에서 「' + X.more.q + '」로 찾은 영상 ' + vids.length + '개';
       if (X.more.next) action = moreButton('더 보기 (검색 최대 ' + budget(2) + '회)', nextMore);

@@ -21,7 +21,7 @@
     { q: 'KBO 야구', duration: 'medium' }, { q: '팟캐스트 토크', duration: 'long' },
   ];
   const NEW_INTERESTS = [{ q: '미스테리', duration: 'medium' }, { q: '강아지 귀여운 동물', duration: 'medium' }];
-  const GENRES = ['요리', '여행', '공예 만들기', '다큐멘터리', '우주 천문', '건축 인테리어', '악기 연주', '캠핑',
+  const GENRES = ['다큐멘터리', '여행', '공예 만들기', '요리 대결 예능', '우주 천문', '건축 인테리어', '악기 연주', '캠핑',
     '자동차', '경제 투자 공부', '미술 그림', '심리학', '언어 공부', '운동 홈트', '사진 촬영', '정원 식물'];
 
   const normName = s => String(s || '').toLowerCase().replace(/[\s·・_\-]+/g, '');
@@ -226,11 +226,59 @@
     return music || release || (label && /["'“‘「『].+["'”’」』]/.test(title));
   }
 
+  // 조리법을 배우는 영상과 요리 대결·토크를 구분한다. 한 채널 안에서도 영상마다 판정한다.
+  const dish = /요리|집밥|반찬|도넛|항정살|짜장면|미역국|오믈렛|수제비|보쌈|샌드위치|피자|카레(?!이)|수육|닭볶음탕|제육|김장(?!훈)|짜장|짬뽕|버섯|애호박|도시락|김치|찌개|볶음|볶이|덮밥|김밥|비빔밥|국수|(?:^|[^가-힣]|컵|신|진)라면|파스타|스테이크|갈비(?!뼈)|불고기|삼겹살|치킨|닭고기|소고기|돼지고기|생선|두부|계란|달걀|양배추|감자|오이무침|삼겹|국밥|곰탕|떡국|(?:^|[^그])만두(?![고면지었])|잡채|나물|생채|겉절이|장아찌|조림|전골|탕수육|돈[까가]스|샐러드|토스트|된장|고추장|양념|(?:크림|칠리|토마토|파스타)소스|베이킹|디저트|쿠키|케이크|빵(?!빵|\s?터)|티라미수|\b(?:pasta|rice|soup|chicken|steak|bread|cake|cookies?|kimchi|cooking|baking)\b/i;
+  const cookingShow = /냉부(?:해)?|냉장고를부탁해|흑백요리사|요리(?:예능|대결|경연|배틀|서바이벌)|셰프(?:대결|특집)|쿡방예능|culinaryclasswars|masterchef/i;
+  const recipe = /레시피|조리법|조리방법|양념비율|냉장고파먹기|밀프렙|\brecipes?\b/i;
+  const cookChannel = /요리|레시피|쿠킹|집밥|반찬|밥상|키친|뚝딱|\bcook(?:ing|s)?\b|\bkitchen\b|\brecipes?\b/i;
+  // 음식 이름이 나와도 요리를 가르치는 영상이 아닌 것: 회차가 있는 방송, 농사, 장사, 지식, 나들이
+  const notCooking = /(?:^|[^a-z])ep\.?\d|\d+[회화]|키우|재배|농사|심는|텃밭|이유|유래|역사|가격|창업|장사|사장님|장인|달인|효능|먹으면|칼로리|노포|시장에서|투어|여행|뉴스|공식예고편/i;
+
+  function isCookingGuide(v, channelName) {
+    const title = String(v.title || '').normalize('NFKC').trim();
+    const compact = title.replace(/\s+/g, '');
+    const channel = v.channelTitle || channelName || '';
+    if (/소스코드|오픈소스|마인크래프트|제작레시피|종이접기|색종이|레고|클레이|점토|뜨개|미니어처|슬라임|모형/.test(compact)) return false;
+    const food = dish.test(title) || dish.test(channel) || /셰프|주방|키친|쿠킹|레시피|\b(?:chef|kitchen)\b/i.test(channel);
+    const show = cookingShow.test(compact);
+    const scene = /하이라이트|클립|방송|본편|명대사|셰프들의|요리배틀|승부|심사위원|명장면|몰아보기|선공개|다시보기|심사평|탈락|결승전|비하인드|인터뷰|토크쇼|미션|대결|예능|먹방|맛집|다큐/i.test(compact);
+    const lesson = /(?:만드|굽|손질하|찌|튀기|부치)는(?:법|방법|비법|비결)|만들기|굽기|담그기|끓이기|무치기|이렇게(?:구우|굽|끓이|볶|무치|부치|튀기|삶)|집에서만드세요|따라(?:만들|해보|하기)|집에서재현|초간단|실패없는|이렇게(?:해보|드세|만드)|만들어보세요/.test(compact);
+    const cooking = /(?:끓이|볶|삶|담그|무치|데치)는(?:법|방법|비법|비결)|요리(?:교실|강좌|초보)/.test(compact) ||
+      /\bhow to (?:cook|bake|fry|roast|grill)\b/i.test(title);
+    const recreation = /따라(?:만들|해보|하기)|집에서재현/.test(compact);
+    if (show && !recreation && (scene || /\d+회|ep\.?\d+|^\[(?:냉부해?|냉장고를부탁해|흑백요리사)\]/i.test(compact))) return false;
+    if (cooking || (lesson && (food || show || recipe.test(title)))) return true;
+    // 요리 대결이 아닌 방송은 조리법을 알려 주는 조각이면 뺀다(편스토랑 등)
+    if (!show && (recipe.test(compact) && v.recipeDetails || /편스토랑/.test(compact) && /레시피|꿀팁|반찬/.test(compact))) return true;
+    if (scene || /브이로그|리뷰|후기|챌린지|체험|실험|공장|제작과정/.test(compact)) return false;
+    if (/(?:성공|인생|행복)의?레시피|게임/.test(compact) && !food) return false;
+    if (recipe.test(title) || recipe.test(compact)) return true;
+    if (show) return false;
+    if (v.recipeDetails || (food && /\bhow to make\b/i.test(title))) return true;
+    if (notCooking.test(compact)) return false;
+    // 제목에 조리 표현이 없어도 YouTube 분류가 노하우(26)이거나 요리 채널이면 음식 제목은 조리 영상으로 본다
+    if (dish.test(title) && (v.categoryId === '26' || cookChannel.test(channel))) return true;
+    return food && /간단한|간편한|황금비율|자취요리|밑반찬|반찬만들|뚝딱|한끼완성|한그릇요리|재료\d+개|\d+가지요리|초보도|밥도둑|맛있게(?:먹|만드)|이렇게만|비법공개/.test(compact);
+  }
+
+  function excludeRecommendation(v, channelName) {
+    return isMusicTrack(v, channelName) || isCookingGuide(v, channelName);
+  }
+
+  // 직접 검색과 저장한 취향은 그대로 두고 자동 탐색에 쓸 검색어만 고른다.
+  function recommendationQueries(words) {
+    return words.filter(q => cookingShow.test(q) || (!recipe.test(q) && !dish.test(q) &&
+      !/^(?:조리|간단한|초간단|끓이는|만드는법|자취요리|맛있게|쿠킹|cook|recipes?)$/i.test(q)));
+  }
+
+  // 사용자가 요리를 직접 고르거나 넣어 찾는 경우
+  const wantsCooking = q => !!q && !recommendationQueries([q]).length;
+
   // 이전에 저장된 채널 후보도 같은 조건으로 다시 표시한다. 보관된 원본은 건드리지 않는다.
   function recommendationCard(card) {
     if (!card || isTopicChannel(card.channel?.title)) return null;
     if (!card.videos?.length) return card;
-    const videos = card.videos.filter(v => !isMusicTrack(v, card.channel?.title));
+    const videos = card.videos.filter(v => !excludeRecommendation(v, card.channel?.title));
     if (!videos.length) return null;
     return videos.length === card.videos.length ? card : { ...card, videos };
   }
@@ -253,7 +301,7 @@
   function arrangePopular(list, o) {
     const p = Object.assign({ sort: 'chart', noShorts: false, blocked: {}, seen: {}, hideSeen: false, now: Date.now() }, o || {});
     const dup = new Set();
-    let out = list.filter(v => v && !dup.has(v.id) && !isMusicTrack(v) && dup.add(v.id) && !markedChannel(p, v.channelId) && !(p.noShorts && isShort(v)) &&
+    let out = list.filter(v => v && !dup.has(v.id) && !excludeRecommendation(v) && dup.add(v.id) && !markedChannel(p, v.channelId) && !(p.noShorts && isShort(v)) &&
       !(p.hideSeen && p.seen[v.id]));
     const key = { views: v => v.views || 0, rate: v => viewsPerHour(v, p.now), new: v => v.publishedAt }[p.sort];
     if (key) out = out.slice().sort((a, b) => key(b) - key(a));
@@ -448,7 +496,7 @@
       const vids = first.length ? await client.videos([].concat(...recentIds.values())) : [];
       const vidById = new Map(vids.map(v => [v.id, v]));
       for (const c of first) {
-        const recent = (recentIds.get(c.id) || []).map(id => vidById.get(id)).filter(v => v && !isMusicTrack(v, c.info.title));
+        const recent = (recentIds.get(c.id) || []).map(id => vidById.get(id)).filter(v => v && !excludeRecommendation(v, c.info.title));
         if (!recent.length || o.now - recent[0].publishedAt > 90 * DAY) continue;
         const med = medianViews(recent);
         if (med < o.minViews) { lowViews++; continue; } // 구독자는 많아도 요즘 영상이 안 보이는 채널
@@ -511,5 +559,5 @@
   }
 
   return { DEFAULT_SEEDS, SAME_TOPICS, NEW_INTERESTS, GENRES, ORDERS, extractChannelRefs, historyChannels, matchSeed,
-    markedChannel, subscriptionRows, pickTopics, mix, engagement, popularity, medianViews, extraSearches, isLimit, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, isTopicChannel, isMusicTrack, recommendationCard, viewsPerHour, arrangePopular, mergeRoundRobin, parseTopics, koCount, timeAgo, duration, normName };
+    markedChannel, subscriptionRows, pickTopics, mix, engagement, popularity, medianViews, extraSearches, isLimit, runDiscovery, POPULAR_CATEGORIES, seconds, isShort, isTopicChannel, isMusicTrack, isCookingGuide, excludeRecommendation, recommendationQueries, wantsCooking, recommendationCard, viewsPerHour, arrangePopular, mergeRoundRobin, parseTopics, koCount, timeAgo, duration, normName };
 });
