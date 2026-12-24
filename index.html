@@ -157,6 +157,8 @@
   .sortbar input#searchQuery { flex: 1; min-width: 70px; font-size: 16px; }
   .tabs #filters { margin-left: auto; }
   .sortbar button, .tabs button { min-height: 34px; }
+  #popAge { color: var(--sub); font-size: 12px; }
+  #popAge:empty { display: none; }
   .sortbar button.primary { background: var(--accent); color: #fff; } /* 고른 단추(흰색)와 구분되는 실행 단추 */
   #status:empty, #notes:empty { display: none; }
   .acts { flex-wrap: wrap; gap: 4px; }
@@ -247,6 +249,8 @@
     <button data-mode="more" title="영상 카드의 「🔎 더 찾기」로 찾은 영상">더 찾기 결과</button>
   </div>
   <div class="sortbar" id="popBar" hidden>
+    <button class="primary" id="popNew" title="실시간 인기는 검색을 쓰지 않습니다. 24시간·7일은 검색 1회부터, 내 분야는 키워드마다 1회부터 씁니다">새로 받기</button>
+    <small id="popAge"></small>
     <button data-period="chart" title="YouTube 한국 인기 차트(1단위)">실시간 인기</button>
     <button data-period="24" title="최근 24시간에 올라온 영상 중 조회수 순(검색 1회)">24시간</button>
     <button data-period="168" title="최근 7일에 올라온 영상 중 조회수 순(검색 1회)">7일</button>
@@ -362,15 +366,15 @@
 <input type="file" id="importFile" accept=".json" hidden>
 <input type="file" id="historyFile" accept=".json,.zip" hidden>
 
-<script src="app/analyze.js?v=2f27a08f7374"></script>
-<script src="app/discover.js?v=2f27a08f7374"></script>
-<script src="app/youtube-api.js?v=2f27a08f7374"></script>
-<script src="app/demo-client.js?v=2f27a08f7374"></script>
-<script src="app/taste.js?v=2f27a08f7374"></script>
-<script src="app/sync.js?v=2f27a08f7374"></script>
-<script src="app/explore.js?v=2f27a08f7374"></script>
-<script src="app/gems.js?v=2f27a08f7374"></script>
-<script src="app/player.js?v=2f27a08f7374"></script>
+<script src="app/analyze.js?v=45a96f321ae0"></script>
+<script src="app/discover.js?v=45a96f321ae0"></script>
+<script src="app/youtube-api.js?v=45a96f321ae0"></script>
+<script src="app/demo-client.js?v=45a96f321ae0"></script>
+<script src="app/taste.js?v=45a96f321ae0"></script>
+<script src="app/sync.js?v=45a96f321ae0"></script>
+<script src="app/explore.js?v=45a96f321ae0"></script>
+<script src="app/gems.js?v=45a96f321ae0"></script>
+<script src="app/player.js?v=45a96f321ae0"></script>
 <script>
 (() => {
   'use strict';
@@ -694,7 +698,9 @@
   }
 
   // ---- 인기 영상 ----
-  const popCache = new Map(); // 기간·분야 → { list, more, pages }(이 화면을 연 동안만)
+  const popCache = new Map(); // 기간·분야 → { list, more, pages, at: 받은 시각 }(이 화면을 연 동안만)
+  const POP_STALE = 30 * 60e3; // 실시간 차트는 이보다 오래되면 탭을 열 때 새로 받는다
+  const popBusy = new Set(); // 받는 중인 기간·분야
   // 처음 받는 쪽 수: 인기 차트는 4쪽(200개, 4단위), 기간 검색은 1쪽(50개, 검색 1회)
   const firstPages = (period, cat) => period === 'chart' ? (cat === 'all' ? 1 : 4) : 1;
   function moreButton(label, onClick) {
@@ -804,19 +810,29 @@
   // 전체 분야 모아 보기: 실시간 차트는 분야마다 받아 순위대로 섞는다(분야당 쪽 수 = pages, 분야 14개 × 1단위).
   // 24시간·7일 검색은 분야마다 검색 1회(하루 100회)라 아껴서 「전체」 검색 하나로 받는다.
   // 내 분야: 키워드마다 검색해 섞는다(실시간을 고르면 24시간으로). 키워드당 쪽마다 검색 1회.
-  async function fetchPop(client, period, cat, pages) {
+  async function fetchPop(client, period, cat, pages, since) {
+    const join = rs => ({ list: D.mergeRoundRobin(rs.map(r => r.list)), more: rs.some(r => r.more), at: Math.min(...rs.map(r => r.at)) });
     if (cat === 'mine') {
       const topics = D.parseTopics(state.pop.topics);
       const rs = [];
-      for (const q of topics) rs.push(await client.popularList(period === 'chart' ? '24' : period, '', pages, q));
-      return { list: D.mergeRoundRobin(rs.map(r => r.list)), more: rs.some(r => r.more) };
+      for (const q of topics) rs.push(await client.popularList(period === 'chart' ? '24' : period, '', pages, q, since));
+      return join(rs);
     }
-    if (cat !== 'all') return client.popularList(period, cat, pages);
-    if (period !== 'chart') return client.popularList(period, '', pages);
+    if (cat !== 'all') return client.popularList(period, cat, pages, '', since);
+    if (period !== 'chart') return client.popularList(period, '', pages, '', since);
     const cats = D.POPULAR_CATEGORIES.map(c => c.id).filter(id => id !== 'all');
     const rs = [];
-    for (const c of cats) rs.push(await client.popularList('chart', c, pages)); // 차례로(저장된 쪽은 다시 받지 않음)
-    return { list: D.mergeRoundRobin(rs.map(r => r.list)), more: rs.some(r => r.more) };
+    for (const c of cats) rs.push(await client.popularList('chart', c, pages, '', since)); // 차례로(저장된 쪽은 다시 받지 않음)
+    return join(rs);
+  }
+  // 걸러낸 뒤 보이는 수가 target에 닿을 때까지 다음 쪽을 더 받는다(한 번에 최대 4쪽, 검색은 3쪽)
+  async function loadPop(p, pages, target, since) {
+    const client = makeClient(), maxPages = pages + (p.period === 'chart' ? 3 : 2);
+    let r = await fetchPop(client, p.period, p.cat, pages, since);
+    while (r.more && popShown(r.list).length < target && pages < maxPages) {
+      pages++; r = await fetchPop(client, p.period, p.cat, pages, since);
+    }
+    return { list: r.list, more: r.more, pages, at: r.at || Date.now() };
   }
   const popKey = () => { const p = state.pop; return p.period + ':' + p.cat + (p.cat === 'mine' ? ':' + D.parseTopics(p.topics).join('|') : ''); };
   async function renderPopular() {
@@ -831,18 +847,13 @@
     let got = popCache.get(k);
     if (!got || got.loading) {
       if (!got) grid.replaceChildren(); // 「더 보기」 중에는 지금 목록을 그대로 두어 화면 위치를 지킨다
-      // 「더 보기」는 걸러낸 뒤 보이는 수가 목표(지금 + 50)에 닿을 때까지 다음 쪽을 더 받는다(한 번에 최대 4쪽, 검색은 3쪽)
-      let pages = got ? got.pages : firstPages(p.period, p.cat);
-      const target = got ? got.target : 1, maxPages = pages + (p.period === 'chart' ? 3 : 2);
       setStatus('인기 영상 받는 중…');
+      popBusy.add(k); renderPopAge();
       try {
-        const client = makeClient();
-        let r = await fetchPop(client, p.period, p.cat, pages);
-        while (r.more && popShown(r.list).length < target && pages < maxPages) {
-          pages++; r = await fetchPop(client, p.period, p.cat, pages);
-        }
-        got = { list: r.list, more: r.more, pages }; popCache.set(k, got); showQuota();
-      } catch (err) { setStatus(err.message || String(err), true); popCache.delete(k); return; }
+        got = await loadPop({ ...p }, got ? got.pages : firstPages(p.period, p.cat), got ? got.target : 1); // 「더 보기」 목표는 지금 + 50
+        popCache.set(k, got); showQuota();
+      } catch (err) { popCache.delete(k); if (tab === 'popular' && popKey() === k) setStatus(err.message || String(err), true); return; }
+      finally { popBusy.delete(k); renderPopAge(); }
       if (tab !== 'popular' || popKey() !== k) return; // 그사이 바뀜
     }
     const shown = popShown(got.list);
@@ -869,13 +880,42 @@
       } else autoMore(mb);
     }
   }
+  const popStale = () => { const got = popCache.get(popKey()); return !!got && !got.loading && Date.now() - (got.at || 0) >= POP_STALE; };
+  function renderPopAge() {
+    const got = popCache.get(popKey()), busyNow = popBusy.has(popKey()), b = $('popNew');
+    b.disabled = busyNow; b.textContent = busyNow ? '받는 중…' : '새로 받기';
+    $('popAge').textContent = !got?.at ? '' : Date.now() - got.at < 60e3 ? '방금 받음' : D.timeAgo(got.at) + '에 받음';
+  }
+  // 새 목록을 다 받은 뒤에만 바꾼다. 막히거나 오류가 나면 보던 목록을 그대로 둔다.
+  async function refreshPopular() {
+    const k = popKey(), p = { ...state.pop };
+    if (popBusy.has(k) || popCache.get(k)?.loading) return;
+    if (keyMissing()) { openSettings(); return; }
+    if (!popCache.has(k)) { render(); return; }
+    const here = () => tab === 'popular' && popKey() === k;
+    popBusy.add(k); renderPopAge(); scrollTo(0, 0); setStatus('인기 영상 새로 받는 중…');
+    let failed = '';
+    try { popCache.set(k, await loadPop(p, firstPages(p.period, p.cat), 1, Date.now())); }
+    catch (err) { failed = (err.message || String(err)) + ' 보던 목록은 그대로 둡니다.'; }
+    popBusy.delete(k); showQuota(); renderPopAge();
+    if (!here()) return;
+    render();
+    if (failed) setStatus(failed, true);
+  }
+  $('popNew').onclick = refreshPopular;
+  // 탭을 열거나 기간·분야를 바꿀 때만 저절로 새로 받는다. 검색을 쓰는 목록은 단추로만 받는다.
+  function freshenPopular() {
+    if (tab === 'popular' && state.pop.period === 'chart' && state.pop.cat !== 'mine' && !keyMissing() && popStale()) refreshPopular();
+  }
+  setInterval(() => { if (tab === 'popular' && !document.hidden) renderPopAge(); }, 30e3);
+
   // 스크롤이 끝(「더 보기」 버튼)에 닿으면 저절로 누른다. 받는 중이거나 탭을 떠나면 멈춘다.
   let moreObserver = null;
   function autoMore(wrap) {
     if (moreObserver) moreObserver.disconnect();
     if (!('IntersectionObserver' in window)) return;
     moreObserver = new IntersectionObserver(es => {
-      if (!es.some(e => e.isIntersecting) || tab !== 'popular') return;
+      if (!es.some(e => e.isIntersecting) || tab !== 'popular' || popBusy.has(popKey())) return;
       // 검색 방식(24시간·7일·내 분야)은 오늘 남은 검색이 30회 밑이면 저절로 누르지 않는다(버튼은 그대로)
       const costly = state.pop.period !== 'chart' || state.pop.cat === 'mine';
       if (costly && searchLeft() < 30) { moreObserver.disconnect(); return; }
@@ -885,13 +925,14 @@
   }
   function renderPopBar() {
     const p = state.pop;
+    renderPopAge();
     document.querySelectorAll('#popBar [data-period]').forEach(b => b.classList.toggle('on', b.dataset.period === p.period));
     document.querySelectorAll('#popBar [data-psort]').forEach(b => b.classList.toggle('on', b.dataset.psort === p.sort));
     $('popCat').value = p.cat; $('noShorts').checked = p.noShorts;
     $('myTopics').hidden = p.cat !== 'mine'; if (document.activeElement !== $('myTopics')) $('myTopics').value = p.topics || ''; $('hideSeen').checked = p.hideSeen;
   }
   $('popCat').append(...D.POPULAR_CATEGORIES.map(c => { const o = el('option', null, c.name); o.value = c.id; return o; }));
-  const popSet = patch => { Object.assign(state.pop, patch); saveState(); renderPopBar(); render(); };
+  const popSet = patch => { Object.assign(state.pop, patch); saveState(); renderPopBar(); render(); if ('period' in patch || 'cat' in patch) freshenPopular(); };
   document.querySelectorAll('#popBar [data-period]').forEach(b => b.onclick = () => popSet({ period: b.dataset.period }));
   document.querySelectorAll('#popBar [data-psort]').forEach(b => b.onclick = () => popSet({ sort: b.dataset.psort }));
   $('popCat').onchange = () => popSet({ cat: $('popCat').value });
@@ -1455,6 +1496,7 @@
     tab = next === 'library' && ['liked', 'blocked'].includes(library) ? library : next;
     setStatus(''); renderTabs(); render();
     restorePosition(oldKey === viewKey() ? null : positions.get(viewKey()));
+    freshenPopular();
   }
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   document.querySelectorAll('[data-list]').forEach(b => b.onclick = () => {
@@ -1592,6 +1634,7 @@
     restorePosition(positions.get(viewKey()));
     restoringPage = false;
   }
+  freshenPopular();
 })();
 </script>
 </body>

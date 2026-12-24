@@ -247,12 +247,13 @@
     //  chart: YouTube 한국 인기 차트(쪽당 1단위, 최대 4쪽 200개). 분야가 차트를 지원하지 않으면 빈 목록.
     //  hours: 최근 N시간 안에 올라온 영상 중 조회수 순(쪽마다 검색 1회 + 영상 정보 1단위). 조회수는 새로 받는다.
     //  q: 검색어(내 분야). 검색 방식에서만 쓴다.
-    async function popularPage(mode, categoryId, page, q) {
+    //  since: 이 시각 이전에 저장한 쪽은 쓰지 않고 새로 받는다(「새로 받기」).
+    async function popularPage(mode, categoryId, page, q, since) {
       const k = 'pop:' + mode + ':' + (categoryId || '') + ':' + (q || '') + ':' + page;
       const hit = await cache.get(k);
-      if (hit && now() - hit.t < TTL.popular) return hit.v;
+      if (hit && now() - hit.t < TTL.popular && hit.t >= (since || 0)) return Object.assign({ t: hit.t }, hit.v);
       let token = '';
-      if (page > 0) { const prev = await popularPage(mode, categoryId, page - 1, q); if (!prev.next) return { list: [], next: '' }; token = prev.next; }
+      if (page > 0) { const prev = await popularPage(mode, categoryId, page - 1, q, since); if (!prev.next) return { list: [], next: '', t: prev.t }; token = prev.next; }
       let v;
       if (mode === 'chart') {
         const params = { part: 'snippet,statistics,contentDetails', chart: 'mostPopular', regionCode: 'KR', hl: 'ko', maxResults: 50 };
@@ -281,18 +282,19 @@
         }
         v = { list, next: body.nextPageToken || '' };
       }
-      await cache.set(k, { v, t: now() });
-      return v;
+      const t = now();
+      await cache.set(k, { v, t });
+      return Object.assign({ t }, v);
     }
-    /** pages쪽까지 이어 붙인 목록과 더 있는지. mode: 'chart' 또는 시간 수(문자열·숫자). */
-    async function popularList(mode, categoryId, pages, q) {
-      const out = []; let more = true;
+    /** pages쪽까지 이어 붙인 목록, 더 있는지, 받은 시각(at: 가장 오래된 쪽). mode: 'chart' 또는 시간 수(문자열·숫자). */
+    async function popularList(mode, categoryId, pages, q, since) {
+      const out = []; let more = true, at = now();
       for (let i = 0; i < pages; i++) {
-        const r = await popularPage(String(mode), categoryId, i, q);
-        out.push(...r.list);
+        const r = await popularPage(String(mode), categoryId, i, q, since);
+        out.push(...r.list); at = Math.min(at, r.t);
         if (!r.next) { more = false; break; }
       }
-      return { list: out, more };
+      return { list: out, more, at };
     }
     const popular = async categoryId => (await popularList('chart', categoryId, 1)).list;
     const recentPopular = async (hours, categoryId) => (await popularList(hours, categoryId, 1)).list;
